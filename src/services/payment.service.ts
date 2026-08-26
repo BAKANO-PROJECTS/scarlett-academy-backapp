@@ -9,23 +9,40 @@ import {
   sendPaymentWelcomeEmail,
 } from "../helpers/email.helper";
 import { sendPurchaseEvent } from "./metaPixel.service";
+import {
+  AppEnvironment,
+  resolveEnvironment,
+  resolveFrontendUrl,
+} from "../config/environments";
+import { ACCESS_MONTHS, PAYMENT_REFERENCE, currentPricing } from "../config/pricing";
 
 const PAYPHONE_BASE_URL = "https://pay.payphonetodoesposible.com/api/button";
-const PAYPHONE_BOX_CONFIRM_URL = "https://paymentbox.payphonetodoesposible.com/api/confirm";
+const PAYPHONE_BOX_CONFIRM_URL =
+  "https://paymentbox.payphonetodoesposible.com/api/confirm";
 
-type PayphoneEnvironment = "test" | "prod";
+export type PayphoneEnvironment = AppEnvironment;
 
-function payphoneEnvironment(origin?: string): PayphoneEnvironment {
-  if (origin?.includes("localhost") || origin?.includes("testing-storybrand")) return "test";
-  return "prod";
-}
-
+/**
+ * Credenciales de Payphone según entorno.
+ * prod -> PAYPHONE_TOKEN / PAYPHONE_STORE_ID
+ * test -> PAYPHONE_TEST_TOKEN / PAYPHONE_TEST_STORE_ID (fallback a las de prod)
+ */
 function getPayphoneCredentials(environment: PayphoneEnvironment) {
-  const testToken = process.env.PAYPHONE_TEST_TOKEN || process.env.PAYPHONE_TOKEN;
-  const testStoreId = process.env.PAYPHONE_TEST_STORE_ID || process.env.PAYPHONE_STORE_ID;
-  const token = environment === "test" ? testToken : process.env.PAYPHONE_TOKEN;
-  const storeId = environment === "test" ? testStoreId : process.env.PAYPHONE_STORE_ID;
-  if (!token || !storeId) throw new CustomError("Missing Payphone credentials", 500);
+  const token =
+    environment === "test"
+      ? process.env.PAYPHONE_TEST_TOKEN || process.env.PAYPHONE_TOKEN
+      : process.env.PAYPHONE_TOKEN;
+  const storeId =
+    environment === "test"
+      ? process.env.PAYPHONE_TEST_STORE_ID || process.env.PAYPHONE_STORE_ID
+      : process.env.PAYPHONE_STORE_ID;
+
+  if (!token || !storeId) {
+    throw new CustomError(
+      `Missing Payphone credentials for environment "${environment}"`,
+      500,
+    );
+  }
   return { token, storeId };
 }
 
@@ -41,10 +58,6 @@ function addMonths(date: Date, months: number): Date {
   const result = new Date(date);
   result.setMonth(result.getMonth() + months);
   return result;
-}
-
-function planMonths(plan: "monthly" | "annual"): number {
-  return plan === "annual" ? 12 : 1;
 }
 
 function generatePassword() {
@@ -79,51 +92,57 @@ async function findOrCreateGuestUser(input: {
   return { user, isNew: true, plainPassword };
 }
 
+/**
+ * Crea el registro de pago pendiente. El monto lo decide el servidor
+ * según la ventana de preventa: nunca se acepta un precio del cliente.
+ */
 async function preparePaymentRecord(
-  plan: "monthly" | "annual",
-  amountEnvVar: string | undefined,
   guestData: { email: string; name: string; lastName: string },
   environment: PayphoneEnvironment,
 ) {
-  const amount = Number(amountEnvVar);
-  if (!Number.isFinite(amount)) {
-    throw new CustomError("Invalid price configuration", 500);
-  }
+  const pricing = currentPricing();
 
   const { user, isNew, plainPassword } = await findOrCreateGuestUser(guestData);
   const userId = user._id.toString();
 
-  const amountCents = Math.round(amount * 100);
-  const clientTransactionId = `${environment}-${userId}-${Date.now()}`;
+  const amountCents = Math.round(pricing.amount * 100);
+  // Payphone limita clientTransactionId a 50 caracteres.
+  const clientTransactionId = `${environment}-${userId}-${Date.now()}`.slice(0, 50);
 
   await Payment.create({
     user: userId,
-    plan,
-    amount,
+    plan: "reto",
+    amount: pricing.amount,
     currency: "USD",
+    isPresale: pricing.isPresale,
+    accessMonths: pricing.accessMonths,
+    environment,
     clientTransactionId,
     isNewUser: isNew,
     plainPassword,
   });
 
-  return { amount, amountCents, clientTransactionId, isNewUser: isNew, plainPassword, userId };
+  return {
+    amount: pricing.amount,
+    amountCents,
+    isPresale: pricing.isPresale,
+    clientTransactionId,
+    isNewUser: isNew,
+    plainPassword,
+    userId,
+  };
 }
 
-function frontendUrl(origin?: string): string {
-  return origin || process.env.FRONTEND_URL || "";
-}
-
-async function preparePayment(
-  plan: "monthly" | "annual",
-  amountEnvVar: string | undefined,
-  reference: string,
+/** Payphone Button: redirección a la pasarela. */
+export async function prepareRetoPayment(
   guestData: { email: string; name: string; lastName: string },
   origin?: string,
 ) {
-  const environment = payphoneEnvironment(origin);
+  const environment = resolveEnvironment(origin);
   const credentials = getPayphoneCredentials(environment);
+  const frontendUrl = resolveFrontendUrl(origin);
   const { amountCents, clientTransactionId, isNewUser, plainPassword, userId } =
-    await preparePaymentRecord(plan, amountEnvVar, guestData, environment);
+    await preparePaymentRecord(guestData, environment);
 
   try {
     const response = await axios.post(
@@ -134,9 +153,9 @@ async function preparePayment(
         currency: "USD",
         clientTransactionId,
         storeId: credentials.storeId,
-        reference,
-        responseUrl: `${frontendUrl(origin)}/pay-response`,
-        cancellationUrl: `${frontendUrl(origin)}/`,
+        reference: PAYMENT_REFERENCE,
+        responseUrl: `${frontendUrl}/pay-response`,
+        cancellationUrl: `${frontendUrl}/`,
       },
       { headers: getAuthHeaders(environment) },
     );
@@ -154,6 +173,7 @@ async function preparePayment(
       isNewUser,
       plainPassword,
       userId,
+      environment,
     };
   } catch (error) {
     const axiosError = error as AxiosError<{ message?: string }>;
@@ -164,83 +184,48 @@ async function preparePayment(
   }
 }
 
-export async function prepareAnnualPayment(
+/** Payphone Payment Box: configuración que consume el SDK en el frontend. */
+export async function prepareRetoPaymentBox(
   guestData: { email: string; name: string; lastName: string },
   origin?: string,
 ) {
-  return preparePayment(
-    "annual",
-    process.env.ANNUAL_PRICE,
-    "Comunidad anual - Scarlett Cordova",
-    guestData,
-    origin,
-  );
-}
-
-export async function prepareMonthlyPayment(
-  guestData: { email: string; name: string; lastName: string },
-  origin?: string,
-) {
-  return preparePayment(
-    "monthly",
-    process.env.MONTHLY_PRICE,
-    "Mensualidad - Scarlett Cordova",
-    guestData,
-    origin,
-  );
-}
-
-export async function prepareAnnualPaymentBox(
-  guestData: { email: string; name: string; lastName: string },
-  origin?: string,
-) {
-  const environment = payphoneEnvironment(origin);
+  const environment = resolveEnvironment(origin);
   const credentials = getPayphoneCredentials(environment);
-  const { amountCents, clientTransactionId } = await preparePaymentRecord(
-    "annual",
-    process.env.ANNUAL_PRICE,
-    guestData,
-    environment,
-  );
+  const frontendUrl = resolveFrontendUrl(origin);
+  const { amount, amountCents, clientTransactionId, isPresale } =
+    await preparePaymentRecord(guestData, environment);
+
   return {
     token: credentials.token,
     storeId: credentials.storeId,
+    // Servicio exento de IVA: todo el monto va en amountWithoutTax.
     amount: amountCents,
     amountWithoutTax: amountCents,
+    amountWithTax: 0,
+    tax: 0,
+    service: 0,
+    tip: 0,
     currency: "USD",
     clientTransactionId,
-    reference: "Comunidad anual - Scarlett Cordova",
-    responseUrl: `${frontendUrl(origin)}/pay-response`,
-  };
-}
-
-export async function prepareMonthlyPaymentBox(
-  guestData: { email: string; name: string; lastName: string },
-  origin?: string,
-) {
-  const environment = payphoneEnvironment(origin);
-  const credentials = getPayphoneCredentials(environment);
-  const { amountCents, clientTransactionId } = await preparePaymentRecord(
-    "monthly",
-    process.env.MONTHLY_PRICE,
-    guestData,
+    reference: PAYMENT_REFERENCE,
+    responseUrl: `${frontendUrl}/pay-response`,
+    lang: "es",
+    timeZone: -5,
+    // Correo de quien compra; Payphone pide teléfono y cédula en el formulario.
+    email: guestData.email.toLowerCase().trim(),
+    // Metadata para la UI: precio en dólares y si aplicó preventa.
+    displayAmount: amount,
+    isPresale,
+    accessMonths: ACCESS_MONTHS,
     environment,
-  );
-  return {
-    token: credentials.token,
-    storeId: credentials.storeId,
-    amount: amountCents,
-    amountWithoutTax: amountCents,
-    currency: "USD",
-    clientTransactionId,
-    reference: "Mensualidad - Scarlett Cordova",
-    responseUrl: `${frontendUrl(origin)}/pay-response`,
   };
 }
 
 export async function confirmPayment(id: string, clientTxId: string) {
   try {
-    const environment: PayphoneEnvironment = clientTxId.startsWith("test-") ? "test" : "prod";
+    const environment: PayphoneEnvironment = clientTxId.startsWith("test-")
+      ? "test"
+      : "prod";
     const response = await axios.post(
       PAYPHONE_BOX_CONFIRM_URL,
       { id: Number(id), clientTxId },
@@ -268,49 +253,70 @@ export async function confirmPayment(id: string, clientTxId: string) {
     payment.payphoneResponse = data;
     await payment.save();
 
-      if (status === "approved") {
-        const user = await User.findById(payment.user);
-        if (user) {
-          if (!payment.plainPassword) {
-            payment.plainPassword = generatePassword();
-            user.password = await hashPassword(payment.plainPassword);
-            await payment.save();
-          }
-          user.accessUntil = addMonths(new Date(), planMonths(payment.plan));
-          user.subscriptionStatus = "active";
-          await user.save();
-        }
+    if (status !== "approved") {
+      return {
+        status,
+        transactionId: data.transactionId,
+        data,
+        isNewUser: false,
+        plainPassword: undefined,
+        emailSent: false,
+        email: undefined,
+      };
+    }
 
-        let emailSent = false;
-        if (payment.plainPassword) {
-          const loginUrl = `${process.env.FRONTEND_URL}/login`;
-          try {
-            await sendPaymentWelcomeEmail(
-              user?.email || "",
-              user?.name || "",
-              payment.plainPassword,
-              loginUrl,
-            );
-            emailSent = true;
-          } catch (err) {
-            console.error("Failed to send payment welcome email:", err);
-          }
-        }
-
-        // Enviar evento Purchase al Pixel de Meta (Conversions API)
-        if (user?.email) {
-          sendPurchaseEvent({
-            email: user.email,
-            value: payment.amount,
-            currency: payment.currency || "USD",
-            eventSourceUrl: process.env.FRONTEND_URL,
-          }).catch((err) => console.error("[MetaPixel] Purchase event failed:", err));
-        }
-
-        return { status, transactionId: data.transactionId, data, isNewUser: payment.isNewUser, plainPassword: payment.plainPassword || undefined, emailSent, email: user?.email };
+    const user = await User.findById(payment.user);
+    if (user) {
+      if (!payment.plainPassword) {
+        payment.plainPassword = generatePassword();
+        user.password = await hashPassword(payment.plainPassword);
+        await payment.save();
       }
+      // Todos los retos son de 3 meses desde la aprobación del pago.
+      user.accessUntil = addMonths(new Date(), payment.accessMonths || ACCESS_MONTHS);
+      user.subscriptionStatus = "active";
+      user.accessSource = "payment";
+      if (payment.isPresale) user.foundingMember = true;
+      await user.save();
+    }
 
-      return { status, transactionId: data.transactionId, data, isNewUser: false, plainPassword: undefined, emailSent: false, email: undefined };
+    let emailSent = false;
+    if (payment.plainPassword) {
+      const loginUrl = `${resolveFrontendUrl(process.env.FRONTEND_URL)}/login`;
+      try {
+        await sendPaymentWelcomeEmail(
+          user?.email || "",
+          user?.name || "",
+          payment.plainPassword,
+          loginUrl,
+        );
+        emailSent = true;
+      } catch (err) {
+        console.error("Failed to send payment welcome email:", err);
+      }
+    }
+
+    if (user?.email) {
+      sendPurchaseEvent({
+        email: user.email,
+        value: payment.amount,
+        currency: payment.currency || "USD",
+        eventSourceUrl: process.env.FRONTEND_URL,
+      }).catch((err) =>
+        console.error("[MetaPixel] Purchase event failed:", err),
+      );
+    }
+
+    return {
+      status,
+      transactionId: data.transactionId,
+      data,
+      isNewUser: payment.isNewUser,
+      plainPassword: payment.plainPassword || undefined,
+      emailSent,
+      email: user?.email,
+      accessUntil: user?.accessUntil ?? null,
+    };
   } catch (error) {
     if (error instanceof CustomError) throw error;
     const axiosError = error as AxiosError<{ message?: string }>;
@@ -336,7 +342,7 @@ export async function resendWelcomeEmail(clientTransactionId: string) {
     throw new CustomError("User not found", 404);
   }
 
-  const loginUrl = `${process.env.FRONTEND_URL}/login`;
+  const loginUrl = `${resolveFrontendUrl(process.env.FRONTEND_URL)}/login`;
   if (payment.plainPassword) {
     await sendPaymentWelcomeEmail(
       user.email,

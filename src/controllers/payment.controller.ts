@@ -5,20 +5,32 @@ import { successResponse } from "../helpers/response.helper";
 import * as paymentService from "../services/payment.service";
 import * as ebookPaymentService from "../services/ebookPayment.service";
 
+/**
+ * El Origin real de la petición manda sobre lo que envíe el cliente en el body.
+ * Así nadie puede forzar credenciales de prueba desde producción.
+ */
+function requestOrigin(req: Request): string | undefined {
+  const header = req.headers.origin || req.headers.referer;
+  if (typeof header === "string" && header.trim()) return header.trim();
+  const fromBody = (req.body as { origin?: string } | undefined)?.origin;
+  return typeof fromBody === "string" && fromBody.trim() ? fromBody.trim() : undefined;
+}
+
+/** Payphone Button: redirección a la pasarela. Precio resuelto en servidor. */
 export async function prepare(
   req: Request,
   res: Response,
   next: NextFunction,
 ) {
   try {
-    const { email, name, lastName, origin } = req.body;
+    const { email, name, lastName } = req.body;
     if (!email || !name || !lastName) {
       throw new CustomError("Incomplete data", 400);
     }
 
-    const result = await paymentService.prepareAnnualPayment(
+    const result = await paymentService.prepareRetoPayment(
       { email, name, lastName },
-      origin,
+      requestOrigin(req),
     );
     successResponse(res, result, "Payment prepared successfully");
   } catch (error) {
@@ -26,45 +38,22 @@ export async function prepare(
   }
 }
 
-export async function prepareMonthly(
-  req: Request,
-  res: Response,
-  next: NextFunction,
-) {
-  try {
-    const { email, name, lastName, origin } = req.body;
-    if (!email || !name || !lastName) {
-      throw new CustomError("Incomplete data", 400);
-    }
-
-    const result = await paymentService.prepareMonthlyPayment(
-      { email, name, lastName },
-      origin,
-    );
-    successResponse(res, result, "Payment prepared successfully");
-  } catch (error) {
-    next(error);
-  }
-}
-
+/** Payphone Payment Box: config para el SDK del frontend. */
 export async function prepareBox(
   req: Request,
   res: Response,
   next: NextFunction,
 ) {
   try {
-    const { email, name, lastName, plan, origin } = req.body;
-    if (!email || !name || !lastName || !plan) {
+    const { email, name, lastName } = req.body;
+    if (!email || !name || !lastName) {
       throw new CustomError("Incomplete data", 400);
     }
-    if (plan !== "annual" && plan !== "monthly") {
-      throw new CustomError("Invalid plan", 400);
-    }
 
-    const result =
-      plan === "annual"
-        ? await paymentService.prepareAnnualPaymentBox({ email, name, lastName }, origin)
-        : await paymentService.prepareMonthlyPaymentBox({ email, name, lastName }, origin);
+    const result = await paymentService.prepareRetoPaymentBox(
+      { email, name, lastName },
+      requestOrigin(req),
+    );
     successResponse(res, result, "Payment box prepared successfully");
   } catch (error) {
     next(error);
@@ -93,14 +82,14 @@ export async function confirm(req: Request, res: Response, next: NextFunction) {
 
 export async function prepareEbookBox(req: Request, res: Response, next: NextFunction) {
   try {
-    const { email, name, lastName, extras, origin } = req.body;
+    const { email, name, lastName, extras } = req.body;
     if (!email || !name || !lastName) throw new CustomError("Incomplete data", 400);
     const result = await ebookPaymentService.prepareEbookPaymentBox({
       email,
       name,
       lastName,
       extras,
-      origin,
+      origin: requestOrigin(req),
     });
     successResponse(res, result, "Ebook payment box prepared successfully");
   } catch (error) {
