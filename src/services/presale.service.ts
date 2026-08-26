@@ -1,12 +1,16 @@
+import { currentPricing } from "../config/pricing";
+
 export function getStatus() {
-  const deadline = new Date(process.env.PRESALE_DEADLINE as string);
-  const now = new Date();
+  const pricing = currentPricing();
 
   return {
-    deadline: deadline.toISOString(),
-    isActive: now < deadline,
-    annualPrice: Number(process.env.ANNUAL_PRICE),
-    monthlyPrice: Number(process.env.MONTHLY_PRICE),
+    deadline: pricing.presaleDeadline,
+    isActive: pricing.isPresale,
+    /** Precio que se cobrará ahora mismo. */
+    currentPrice: pricing.amount,
+    presalePrice: pricing.presalePrice,
+    regularPrice: pricing.regularPrice,
+    accessMonths: pricing.accessMonths,
     whatsappNumber: process.env.WHATSAPP_NUMBER,
   };
 }
