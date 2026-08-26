@@ -55,7 +55,7 @@ export async function create(
       throw new CustomError("Incomplete data", 400);
     }
 
-    if (plan !== "monthly" && plan !== "annual") {
+    if (plan !== "reto" && plan !== "monthly" && plan !== "annual") {
       throw new CustomError("Invalid plan", 400);
     }
 

@@ -3,6 +3,7 @@ import { ManualPayment } from "../models/ManualPayment";
 import { User } from "../models/User";
 import { CustomError } from "../errors/customError.error";
 import { sendManualPaymentReceiptEmail } from "../helpers/email.helper";
+import { ACCESS_MONTHS } from "../config/pricing";
 
 function addMonths(date: Date, months: number): Date {
   const result = new Date(date);
@@ -10,13 +11,15 @@ function addMonths(date: Date, months: number): Date {
   return result;
 }
 
-function planMonths(plan: "monthly" | "annual"): number {
-  return plan === "annual" ? 12 : 1;
+function planMonths(plan: "reto" | "monthly" | "annual"): number {
+  if (plan === "annual") return 12;
+  if (plan === "monthly") return 1;
+  return ACCESS_MONTHS;
 }
 
 export async function createManualPayment(
   userId: string,
-  plan: "monthly" | "annual",
+  plan: "reto" | "monthly" | "annual",
   amount: number,
   notes: string,
   imageBuffer: Buffer,

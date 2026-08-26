@@ -259,12 +259,13 @@ export async function sendPaymentAccessEmail(
 export async function sendManualPaymentReceiptEmail(
   to: string,
   name: string,
-  plan: "monthly" | "annual",
+  plan: "reto" | "monthly" | "annual",
   amount: number,
   accessUntil: Date,
   receiptUrl: string,
 ): Promise<void> {
-  const planLabel = plan === "annual" ? "anualidad" : "mensualidad";
+  const planLabel =
+    plan === "annual" ? "anualidad" : plan === "monthly" ? "mensualidad" : "reto de 3 meses";
   const dateLabel = accessUntil.toLocaleDateString("es-EC", {
     day: "numeric",
     month: "long",

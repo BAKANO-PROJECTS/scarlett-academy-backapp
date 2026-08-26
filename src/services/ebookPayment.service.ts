@@ -4,23 +4,12 @@ import { CustomError } from "../errors/customError.error";
 import { EbookPayment, type EbookExtra, type IEbookPayment } from "../models/EbookPayment";
 import { sendPurchaseEvent } from "./metaPixel.service";
 import { sendEbookPurchaseConfirmationEmail } from "../helpers/email.helper";
+import { isOriginAllowed, resolveEnvironment } from "../config/environments";
 
 const PAYPHONE_CONFIRM_URL = "https://paymentbox.payphonetodoesposible.com/api/confirm";
 const PRICES = { ebook: 3300, recipeBook: 1000, whatsappVip: 1500 } as const;
 const VALID_EXTRAS = new Set<EbookExtra>(["recipe_book", "whatsapp_vip"]);
 type PayphoneEnvironment = "test" | "prod";
-
-function configuredOrigins(): Set<string> {
-  return new Set([
-    "http://localhost:5173",
-    "http://localhost:5174",
-    "https://testing-storybrand-frontend.bakano.ec",
-    "https://scarlettcordova-quemagrasa-cons-musc.netlify.app",
-    "https://scarlettcordova-quema-grasa-construye.netlify.app",
-    process.env.FRONTEND_URL || "",
-    ...(process.env.CORS_ORIGINS || "").split(",").map((origin) => origin.trim()),
-  ].filter(Boolean));
-}
 
 function validateOrigin(rawOrigin: unknown): string {
   if (typeof rawOrigin !== "string") throw new CustomError("Invalid origin", 400);
@@ -30,15 +19,12 @@ function validateOrigin(rawOrigin: unknown): string {
   } catch {
     throw new CustomError("Invalid origin", 400);
   }
-  if (!configuredOrigins().has(origin)) throw new CustomError("Origin not allowed", 403);
+  if (!isOriginAllowed(origin)) throw new CustomError("Origin not allowed", 403);
   return origin;
 }
 
 function environmentForOrigin(origin: string): PayphoneEnvironment {
-  const hostname = new URL(origin).hostname;
-  return hostname === "localhost" || hostname === "127.0.0.1" || hostname.startsWith("testing-")
-    ? "test"
-    : "prod";
+  return resolveEnvironment(origin);
 }
 
 function credentialsFor(environment: PayphoneEnvironment) {

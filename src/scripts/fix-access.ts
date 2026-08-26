@@ -3,6 +3,7 @@ import { dbConnect } from "../config/mongo";
 import { Payment } from "../models/Payment";
 import { ManualPayment } from "../models/ManualPayment";
 import { User } from "../models/User";
+import { ACCESS_MONTHS } from "../config/pricing";
 
 function addMonths(date: Date, months: number): Date {
   const result = new Date(date);
@@ -10,8 +11,10 @@ function addMonths(date: Date, months: number): Date {
   return result;
 }
 
-function planMonths(plan: "monthly" | "annual"): number {
-  return plan === "annual" ? 12 : 1;
+function planMonths(plan: "reto" | "monthly" | "annual"): number {
+  if (plan === "annual") return 12;
+  if (plan === "monthly") return 1;
+  return ACCESS_MONTHS;
 }
 
 async function main() {
@@ -38,7 +41,7 @@ async function main() {
       .lean(),
   ]);
 
-  type PaymentLike = { plan: "monthly" | "annual"; date: Date };
+  type PaymentLike = { plan: "reto" | "monthly" | "annual"; date: Date };
 
   const candidates: PaymentLike[] = [];
   if (latestPayphone) {
