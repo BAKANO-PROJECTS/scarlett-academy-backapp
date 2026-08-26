@@ -2,27 +2,12 @@ import express from "express";
 import cors from "cors";
 import http from "http";
 import routerApi from "./routes";
+import { isOriginAllowed } from "./config/environments";
 import { globalErrorHandler } from "./middlewares/globalErrorHandler.middleware";
-
-const whitelist = [
-  "http://localhost:8100",
-  "http://localhost:8080",
-  "http://localhost:5173",
-  "http://localhost:5174",
-  "http://localhost:8101",
-  "https://testing-storybrand-frontend.bakano.ec",
-  "https://scarlettcordova-quemagrasa-cons-musc.netlify.app",
-  "https://scarlettcordova-quema-grasa-construye.netlify.app",
-  process.env.FRONTEND_URL || "",
-  ...(process.env.CORS_ORIGINS || "")
-    .split(",")
-    .map((origin) => origin.trim())
-    .filter(Boolean),
-];
 
 const corsOptions: cors.CorsOptions = {
   origin: (origin, callback) => {
-    if (!origin || whitelist.includes(origin)) {
+    if (!origin || isOriginAllowed(origin)) {
       callback(null, true);
     } else {
       callback(new Error("Not allowed by CORS"));
