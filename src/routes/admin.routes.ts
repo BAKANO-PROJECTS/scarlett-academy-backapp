@@ -12,6 +12,10 @@ router.delete("/users/:id", adminMiddleware, adminController.deleteUser);
 router.put("/users/:id/access", adminMiddleware, adminController.updateAccess);
 router.put("/users/:id/founding-member", adminMiddleware, adminController.setFoundingMember);
 
+router.get("/vips", adminMiddleware, adminController.listVips);
+router.post("/vips", adminMiddleware, adminController.grantVip);
+router.delete("/vips/:id", adminMiddleware, adminController.revokeVip);
+
 router.get("/payments", adminMiddleware, manualPaymentController.list);
 router.post(
   "/payments",

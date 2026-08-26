@@ -15,6 +15,10 @@ export interface IUser extends Document {
   subscriptionStatus: "none" | "pending" | "active" | "canceled";
   accessUntil: Date | null;
   foundingMember: boolean;
+  /** Origen del acceso: compra Payphone, VIP dado por admin, o alta manual. */
+  accessSource: "payment" | "vip" | "admin" | null;
+  /** Nota interna del admin al otorgar acceso VIP. */
+  vipNote: string | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -45,6 +49,12 @@ const userSchema = new Schema<IUser>(
     },
     accessUntil: { type: Date, default: null },
     foundingMember: { type: Boolean, default: false },
+    accessSource: {
+      type: String,
+      enum: ["payment", "vip", "admin", null],
+      default: null,
+    },
+    vipNote: { type: String, default: null },
   },
   { timestamps: true },
 );

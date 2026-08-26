@@ -145,3 +145,68 @@ export async function setFoundingMember(
     next(error);
   }
 }
+
+export async function listVips(
+  req: AuthRequest,
+  res: Response,
+  next: NextFunction,
+) {
+  try {
+    if (!req.user) throw new CustomError("Unauthorized", 401);
+    const result = await adminService.listVips();
+    successResponse(res, result, "VIPs retrieved successfully");
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function grantVip(
+  req: AuthRequest,
+  res: Response,
+  next: NextFunction,
+) {
+  try {
+    if (!req.user) throw new CustomError("Unauthorized", 401);
+
+    const { name, lastName, email, months, note } = req.body;
+    if (!name || !lastName || !email) {
+      throw new CustomError("name, lastName and email are required", 400);
+    }
+    if (months !== undefined && (!Number.isFinite(Number(months)) || Number(months) <= 0)) {
+      throw new CustomError("Invalid months value", 400);
+    }
+
+    const result = await adminService.grantVipAccess({
+      name,
+      lastName,
+      email,
+      months,
+      note,
+      frontendUrl: getFrontendUrl(req),
+    });
+
+    successResponse(
+      res,
+      result,
+      result.created ? "VIP created successfully" : "VIP access granted successfully",
+      result.created ? 201 : 200,
+    );
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function revokeVip(
+  req: AuthRequest,
+  res: Response,
+  next: NextFunction,
+) {
+  try {
+    if (!req.user) throw new CustomError("Unauthorized", 401);
+    const id = req.params.id as string;
+    const result = await adminService.revokeVipAccess(id);
+    successResponse(res, { user: result }, "VIP access revoked successfully");
+  } catch (error) {
+    next(error);
+  }
+}
