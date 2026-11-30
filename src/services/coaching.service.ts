@@ -1,4 +1,11 @@
+import crypto from "crypto";
 import { Types } from "mongoose";
+import { User } from "../models/User";
+import type { IPayment } from "../models/Payment";
+import { hashPassword } from "../helpers/password.helper";
+import { sendPaymentAccessEmail, sendPaymentWelcomeEmail } from "../helpers/email.helper";
+import { resolveFrontendUrl } from "../config/environments";
+import { sendPurchaseEvent } from "./metaPixel.service";
 import { CustomError } from "../errors/customError.error";
 import { CoachingIntake } from "../models/CoachingIntake";
 import { Setting } from "../models/Setting";
@@ -126,6 +133,7 @@ export async function checkout(intakeId: string, planInput: unknown, origin?: st
 
   const prices = await getPrices();
   const [name, ...rest] = intake.basics.name.split(/\s+/);
+  const member = await ensureMember(intake.basics);
   const box = await prepareRetoPaymentBox(
     { email: intake.basics.email, name, lastName: rest.join(" ") || "-" },
     origin,
@@ -135,6 +143,7 @@ export async function checkout(intakeId: string, planInput: unknown, origin?: st
       accessMonths: COACHING_PLANS[plan].months,
       isPresale: false,
       reference: `Asesoria ${COACHING_PLANS[plan].name} - Scarlett Cordova`,
+      member,
     },
   );
 
@@ -146,6 +155,96 @@ export async function checkout(intakeId: string, planInput: unknown, origin?: st
 
   const { userId: _userId, ...config } = box;
   return config;
+}
+
+// ---------- Cuenta (colección compartida con metodosk.ec) ----------
+
+/*
+ * La colección `users` es la misma que usa metodosk-backapp. Por eso se escribe
+ * directo en la colección y con la forma de sus alumnas (role "member"): el
+ * modelo User de este repo exige campos que esas cuentas no tienen, y guardarlo
+ * con él rompería la cuenta o le cambiaría la contraseña a una alumna existente.
+ */
+async function ensureMember(basics: { email: string; name: string; whatsapp: string }) {
+  const email = basics.email.toLowerCase().trim();
+  const existing = await User.collection.findOne({ email }, { projection: { _id: 1 } });
+  if (existing) return { userId: String(existing._id), isNew: false, plainPassword: null };
+
+  const plainPassword = crypto.randomBytes(8).toString("hex");
+  const [name, ...rest] = basics.name.trim().split(/\s+/);
+  const now = new Date();
+  const { insertedId } = await User.collection.insertOne({
+    email,
+    name: basics.name.trim(),
+    lastName: rest.join(" ") || name,
+    phone: basics.whatsapp,
+    password: await hashPassword(plainPassword),
+    role: "member",
+    isVerified: true,
+    mustChangePassword: true,
+    challenges: [],
+    accessUntil: null,
+    subscriptionStatus: "none",
+    // No compró el reto: que la tanda diaria de metodosk no le mande sus implementos.
+    recursosEnviados: now,
+    createdAt: now,
+    updatedAt: now,
+  });
+  return { userId: String(insertedId), isNew: true, plainPassword };
+}
+
+function addMonths(date: Date, months: number): Date {
+  const result = new Date(date);
+  result.setMonth(result.getMonth() + months);
+  return result;
+}
+
+/**
+ * Pago de asesoría aprobado: suma los meses al acceso, avisa a la clienta y a
+ * Scarlett. Con `alreadyApproved` (recarga de la página) solo devuelve el estado.
+ */
+export async function grantCoachingAccess(payment: IPayment, alreadyApproved: boolean) {
+  const user = await User.collection.findOne({ _id: payment.user });
+  const email = (user?.email as string | undefined) ?? undefined;
+  let accessUntil = (user?.accessUntil as Date | null | undefined) ?? null;
+  let emailSent = false;
+
+  if (user && !alreadyApproved) {
+    const now = new Date();
+    const base = accessUntil && accessUntil > now ? accessUntil : now;
+    accessUntil = addMonths(base, payment.accessMonths || 1);
+    await User.collection.updateOne(
+      { _id: user._id },
+      { $set: { accessUntil, subscriptionStatus: "active", accessSource: "payment", updatedAt: now } },
+    );
+
+    const loginUrl = `${resolveFrontendUrl(process.env.FRONTEND_URL)}/login`;
+    const name = String(user.name || "");
+    try {
+      if (payment.plainPassword) await sendPaymentWelcomeEmail(email || "", name, payment.plainPassword, loginUrl);
+      else await sendPaymentAccessEmail(email || "", name, loginUrl);
+      emailSent = true;
+    } catch (err) {
+      console.error("[Coaching] Failed to send access email:", err);
+    }
+
+    if (email) {
+      sendPurchaseEvent({ email, value: payment.amount, currency: payment.currency || "USD", eventSourceUrl: process.env.FRONTEND_URL })
+        .catch((err) => console.error("[MetaPixel] Purchase event failed:", err));
+    }
+  }
+
+  await markIntakePaid(payment.clientTransactionId).catch((err) =>
+    console.error("[Coaching] Failed to mark intake as paid:", err),
+  );
+
+  return {
+    isNewUser: payment.isNewUser,
+    plainPassword: payment.plainPassword || undefined,
+    emailSent,
+    email,
+    accessUntil,
+  };
 }
 
 /** Lo llama la confirmación de Payphone. Idempotente: solo avisa la primera vez. */

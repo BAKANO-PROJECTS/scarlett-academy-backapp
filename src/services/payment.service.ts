@@ -16,7 +16,7 @@ import {
 } from "../config/environments";
 import { ACCESS_MONTHS, PAYMENT_REFERENCE, currentPricing } from "../config/pricing";
 import type { PaymentPlan } from "../models/Payment";
-import { markIntakePaid } from "./coaching.service";
+import { grantCoachingAccess } from "./coaching.service";
 
 /** Lo que se cobra. Por defecto, el reto con el precio vigente. */
 interface Offer {
@@ -25,6 +25,8 @@ interface Offer {
   accessMonths: number;
   isPresale: boolean;
   reference: string;
+  /** Cuenta ya resuelta por quien vende (asesorías); si falta, se usa la del reto. */
+  member?: { userId: string; isNew: boolean; plainPassword: string | null };
 }
 
 function retoOffer(): Offer {
@@ -124,8 +126,12 @@ async function preparePaymentRecord(
   offer: Offer = retoOffer(),
 ) {
 
-  const { user, isNew, plainPassword } = await findOrCreateGuestUser(guestData);
-  const userId = user._id.toString();
+  let member = offer.member;
+  if (!member) {
+    const guest = await findOrCreateGuestUser(guestData);
+    member = { userId: guest.user._id.toString(), isNew: guest.isNew, plainPassword: guest.plainPassword };
+  }
+  const { userId, isNew, plainPassword } = member;
 
   const amountCents = Math.round(offer.amount * 100);
   // Payphone limita clientTransactionId a 50 caracteres.
@@ -291,6 +297,16 @@ export async function confirmPayment(id: string, clientTxId: string) {
       };
     }
 
+    // Asesorías: la cuenta es compartida con metodosk.ec, se trata aparte.
+    if (payment.plan !== "reto") {
+      return {
+        status,
+        transactionId: data.transactionId,
+        data,
+        ...(await grantCoachingAccess(payment, alreadyApproved)),
+      };
+    }
+
     const user = await User.findById(payment.user);
     if (user && !alreadyApproved) {
       if (!payment.plainPassword) {
@@ -306,12 +322,6 @@ export async function confirmPayment(id: string, clientTxId: string) {
       user.accessSource = "payment";
       if (payment.isPresale) user.foundingMember = true;
       await user.save();
-    }
-
-    if (payment.plan !== "reto") {
-      await markIntakePaid(clientTxId).catch((err) =>
-        console.error("[Coaching] Failed to mark intake as paid:", err),
-      );
     }
 
     let emailSent = false;
