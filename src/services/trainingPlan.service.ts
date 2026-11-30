@@ -5,7 +5,7 @@ import { TrainingPlan, type ITrainingPlan } from "../models/TrainingPlan";
 import { WorkoutLog } from "../models/WorkoutLog";
 import { User } from "../models/User";
 import { TEMPLATES } from "../config/trainingTemplates";
-import { WEEKS, buildDays, buildSchedule, chooseTemplate, suggestNext, type LoggedSet } from "../config/trainingAlgorithm";
+import { WEEKS, buildDays, buildSchedule, chooseTemplate, isBig, parseDose, suggestNext, type LoggedSet, type PlanDay } from "../config/trainingAlgorithm";
 
 /**
  * Título que ve la clienta. Los títulos de las plantillas ("la flaca que quiere
@@ -95,6 +95,7 @@ export async function getPlan(userId: string) {
       // summary/why/extra son notas de coach para Scarlett (p. ej. "no hablarle de calorías"): no van a la clienta.
       title: plan.title,
       reason: plan.reason,
+      coachNote: plan.coachNote,
       place: plan.place,
       days: plan.days,
       schedule: plan.schedule,
@@ -174,4 +175,52 @@ export async function approvePlan(intakeId: string) {
   plan.approvedAt = new Date();
   await plan.save();
   return { status: plan.status };
+}
+
+/** Plan completo para que Scarlett lo vea y lo edite. */
+export async function adminGetPlan(intakeId: string) {
+  if (!Types.ObjectId.isValid(intakeId)) throw new CustomError("Formulario no encontrado", 404);
+  const intake = await CoachingIntake.findById(intakeId);
+  if (!intake) throw new CustomError("Formulario no encontrado", 404);
+  const plan = intake.status === "paid" ? await ensurePlanForIntake(intake) : null;
+  if (!plan) return { plan: null };
+  const sessions = await WorkoutLog.countDocuments({ plan: plan._id });
+  return { plan: { title: plan.title, place: plan.place, coachNote: plan.coachNote, days: plan.days, schedule: plan.schedule, editedAt: plan.editedAt }, sessions };
+}
+
+const clean = (v: unknown, max: number) => (typeof v === "string" && v.trim() ? v.trim().slice(0, max) : null);
+
+/**
+ * Scarlett edita ejercicios (nombre, series × repeticiones, nota) y deja
+ * comentarios. No cambia días ni calendario: eso lo decide el algoritmo.
+ */
+export async function adminUpdatePlan(intakeId: string, body: unknown) {
+  if (!Types.ObjectId.isValid(intakeId)) throw new CustomError("Formulario no encontrado", 404);
+  const plan = await TrainingPlan.findOne({ intake: intakeId });
+  if (!plan) throw new CustomError("Esta clienta todavía no tiene plan", 404);
+  const b = (body ?? {}) as { coachNote?: unknown; days?: { key?: string; exercises?: Record<string, unknown>[] }[] };
+  const days: PlanDay[] = plan.days.map((day) => {
+    const incoming = b.days?.find((d) => d.key === day.key);
+    return {
+      ...day,
+      exercises: day.exercises.map((ex) => {
+        const e = incoming?.exercises?.find((x) => x.id === ex.id);
+        if (!e) return ex;
+        const name = clean(e.name, 120) ?? ex.name;
+        const doseLabel = clean(e.doseLabel, 40) ?? ex.doseLabel;
+        let dose = ex.dose;
+        try { dose = parseDose(doseLabel); } catch {
+          throw new CustomError(`Revisa las series de "${name}": usa el formato 3 × 10–12`, 400);
+        }
+        const big = isBig(name);
+        return { ...ex, name, doseLabel, dose, note: clean(e.note, 300), coachNote: clean(e.coachNote, 500), big, restSeconds: big ? 150 : 90 };
+      }),
+    };
+  });
+  plan.days = days;
+  plan.markModified("days");
+  plan.coachNote = clean(b.coachNote, 1000);
+  plan.editedAt = new Date();
+  await plan.save();
+  return adminGetPlan(intakeId);
 }

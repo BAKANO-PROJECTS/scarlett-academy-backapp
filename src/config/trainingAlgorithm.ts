@@ -28,6 +28,8 @@ export interface PlanExercise {
   /** Ejercicio grande: descanso 2–3 min. */
   big: boolean;
   restSeconds: number;
+  /** Comentario de Scarlett para esta clienta. */
+  coachNote?: string | null;
 }
 
 export interface PlanDay {
@@ -60,6 +62,7 @@ export function parseDose(raw: string): Dose {
 }
 
 const BIG = /sentadilla|hip thrust|peso muerto rumano|bisagra de cadera/i;
+export const isBig = (name: string) => BIG.test(name);
 
 /** Avisos por lesión, en el ejercicio que la compromete. */
 const INJURY_NOTES: { key: string; match: RegExp; note: string }[] = [

@@ -18,6 +18,12 @@ export async function session(req: AuthRequest, res: Response, next: NextFunctio
 export async function progress(req: AuthRequest, res: Response, next: NextFunction) {
   try { successResponse(res, await training.progress(uid(req)), "Progress"); } catch (e) { next(e); }
 }
+export async function adminGetPlan(req: AuthRequest, res: Response, next: NextFunction) {
+  try { successResponse(res, await training.adminGetPlan(String(req.params.id)), "Plan"); } catch (e) { next(e); }
+}
+export async function adminUpdatePlan(req: AuthRequest, res: Response, next: NextFunction) {
+  try { successResponse(res, await training.adminUpdatePlan(String(req.params.id), req.body), "Plan updated"); } catch (e) { next(e); }
+}
 export async function approve(req: AuthRequest, res: Response, next: NextFunction) {
   try { successResponse(res, await training.approvePlan(String(req.params.id)), "Plan approved"); } catch (e) { next(e); }
 }

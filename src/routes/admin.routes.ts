@@ -35,5 +35,7 @@ router.get("/coaching/intakes", adminMiddleware, coachingController.adminList);
 router.put("/coaching/intakes/:id/review", adminMiddleware, coachingController.adminReview);
 router.put("/coaching/prices", adminMiddleware, coachingController.adminUpdatePrices);
 router.put("/coaching/intakes/:id/approve-plan", adminMiddleware, trainingController.approve);
+router.get("/coaching/intakes/:id/plan", adminMiddleware, trainingController.adminGetPlan);
+router.put("/coaching/intakes/:id/plan", adminMiddleware, trainingController.adminUpdatePlan);
 
 export default router;

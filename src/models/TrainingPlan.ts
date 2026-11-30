@@ -16,6 +16,9 @@ export interface ITrainingPlan extends Document {
   schedule: string[][];
   /** "review": tiene alertas y Scarlett lo revisa antes de que se pueda entrenar. */
   status: "review" | "active";
+  /** Comentario general de Scarlett para la clienta. */
+  coachNote: string | null;
+  editedAt: Date | null;
   approvedAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
@@ -36,6 +39,8 @@ const schema = new Schema<ITrainingPlan>(
     schedule: { type: [[String]], required: true },
     status: { type: String, enum: ["review", "active"], default: "active" },
     approvedAt: { type: Date, default: null },
+    coachNote: { type: String, default: null },
+    editedAt: { type: Date, default: null },
   },
   { timestamps: true },
 );
