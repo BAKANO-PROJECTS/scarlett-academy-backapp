@@ -48,8 +48,12 @@ export async function runDailyFollowUp(apiBaseUrl: string, now = new Date()) {
   const paidEmails = new Set(
     (await CoachingIntake.distinct("basics.email", { status: "paid" })) as string[],
   );
-  const { presale } = await listPlans();
+  const { presale, plans } = await listPlans();
   const annualPresale = presale.active && Boolean(presale.prices.annual);
+  const annual = plans.find((p) => p.id === "annual")!;
+  const presaleOnly = presale.onlyPresale && annual.isPresale
+    ? { price: annual.price, regular: annual.regularPrice, until: dateLabel(new Date(presale.deadline)) }
+    : null;
   const front = resolveFrontendUrl(process.env.FRONTEND_URL);
   const seen = new Set<string>();
   const result = { sent: 0, skipped: 0, failed: 0 };
@@ -62,8 +66,8 @@ export async function runDailyFollowUp(apiBaseUrl: string, now = new Date()) {
     const day = followUpDay(intake.createdAt, now);
     if (day < 1 || day > FOLLOW_UP_DAYS || intake.followUp.lastDay >= day) { result.skipped++; continue; }
 
-    ensureTierCoupon(intake, day);
-    const coupon = activeCoupon(intake, now);
+    if (!presaleOnly) ensureTierCoupon(intake, day);
+    const coupon = presaleOnly ? null : activeCoupon(intake, now);
     const id = String(intake._id);
     const token = intake.followUp.token;
     const copy = followUpCopy(day, {
@@ -72,6 +76,7 @@ export async function runDailyFollowUp(apiBaseUrl: string, now = new Date()) {
       planName: COACHING_PLANS[intake.suggestedPlan].name,
       coupon: coupon ? { code: coupon.code, percent: coupon.percent, validUntil: dateLabel(coupon.validUntil) } : null,
       annualPresale,
+      presaleOnly,
     });
     const ctaUrl = `${front}/asesorias?f=${id}&t=${token}${coupon ? `&cupon=${coupon.code}` : ""}`;
     const unsubscribeUrl = `${apiBaseUrl}/coaching/intakes/${id}/baja?t=${token}`;

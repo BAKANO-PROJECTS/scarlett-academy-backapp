@@ -16,6 +16,8 @@ export const COACHING_PLANS: Record<CoachingPlanId, { name: string; months: numb
 export const DEFAULT_PRESALE = {
   deadline: "2027-01-15T23:59:59-05:00",
   prices: { annual: 297 } as Partial<Record<CoachingPlanId, number>>,
+  /** Mientras dure la preventa, solo se venden los planes que están en preventa. */
+  onlyPresale: true,
 };
 
 /** Versión de los términos de /terminos que acepta la clienta al pagar. */

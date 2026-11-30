@@ -65,6 +65,8 @@ export interface FollowUpContext {
   planName: string;
   coupon: { code: string; percent: number; validUntil: string } | null;
   annualPresale: boolean;
+  /** Modo "solo preventa": sin cupones, los correos 7–15 empujan la preventa. */
+  presaleOnly?: { price: number; regular: number; until: string } | null;
 }
 
 export interface FollowUpCopy {
@@ -74,8 +76,26 @@ export interface FollowUpCopy {
   cta: string;
 }
 
+function presaleCopy(day: number, n: string, goal: string, p: NonNullable<FollowUpContext["presaleOnly"]>): FollowUpCopy {
+  const save = p.regular - p.price;
+  const line = `El Anual VIP está a <strong>$${p.price}</strong> hasta el ${p.until}. Después vuelve a $${p.regular}: si esperas, pagas $${save} más.`;
+  const copies: Record<number, FollowUpCopy> = {
+    7: { subject: `${n}, la preventa termina el ${p.until}`, title: "La preventa tiene fecha", paragraphs: [line, "Es la única forma de entrar ahora: los demás planes se abren después de la preventa."], cta: "Asegurar mi preventa" },
+    8: { subject: `Ahorras $${save} si entras ahora`, title: `$${save} menos, solo en preventa`, paragraphs: [line], cta: "Asegurar mi preventa" },
+    9: { subject: "Todo un año con Scarlett", title: "Lo que incluye tu año", paragraphs: ["Reunión personal con Scarlett cada 2 meses, acceso directo a ella, reunión grupal todos los meses y entrada gratis a sus eventos.", line], cta: "Quiero el Anual VIP" },
+    10: { subject: `Tu plan para ${goal} sigue guardado`, title: "Tu formulario sigue aquí", paragraphs: [`Seguimos guardando tus respuestas para ${goal}.`, line], cta: "Asegurar mi preventa" },
+    11: { subject: "Cupos limitados en el Anual VIP", title: "El anual tiene cupos", paragraphs: ["Cada alumna anual tiene reuniones personales con Scarlett, por eso el anual se vende con cupo limitado.", line], cta: "Asegurar mi cupo" },
+    12: { subject: "Mensual vs. anual: la cuenta", title: "Haz la cuenta", paragraphs: [`Pagando mes a mes, un año cuesta $444. En preventa, el Anual VIP cuesta $${p.price}: ahorras $${444 - p.price}.`, line], cta: "Asegurar mi preventa" },
+    13: { subject: "Scarlett, en vivo, todo el año", title: "Scarlett cerca", paragraphs: ["Reuniones grupales cada mes y, en el anual, reuniones personales y un canal directo con ella.", line], cta: "Quiero el Anual VIP" },
+    14: { subject: `${n}, quedan pocos días de preventa`, title: "Quedan pocos días", paragraphs: [line], cta: "Asegurar mi preventa" },
+    15: { subject: "Nuestro último correo", title: "Te esperamos", paragraphs: [line, "Este es nuestro último correo. Tu formulario sigue en scarlettcordova.com/asesorias."], cta: "Asegurar mi preventa" },
+  };
+  return copies[day];
+}
+
 /** Copy del día `day` (1..15). */
 export function followUpCopy(day: number, c: FollowUpContext): FollowUpCopy {
+  if (c.presaleOnly && day >= 7) return presaleCopy(day, c.firstName, GOAL[c.answers.goal], c.presaleOnly);
   const n = c.firstName;
   const goal = GOAL[c.answers.goal];
   const place = PLACE[c.answers.place];

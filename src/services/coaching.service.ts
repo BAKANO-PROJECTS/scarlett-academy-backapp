@@ -28,7 +28,7 @@ const PLAN_IDS = Object.keys(COACHING_PLANS) as CoachingPlanId[];
 type Prices = Record<CoachingPlanId, number>;
 interface PriceSettings {
   regular: Prices;
-  presale: { deadline: string; prices: Partial<Prices> };
+  presale: { deadline: string; prices: Partial<Prices>; onlyPresale?: boolean };
 }
 
 async function getPriceSettings(): Promise<PriceSettings> {
@@ -59,7 +59,12 @@ export async function listPlans() {
   const settings = await getPriceSettings();
   const active = presaleActive(settings);
   return {
-    presale: { active, deadline: settings.presale.deadline, prices: settings.presale.prices },
+    presale: {
+      active,
+      deadline: settings.presale.deadline,
+      prices: settings.presale.prices,
+      onlyPresale: active && (settings.presale.onlyPresale ?? DEFAULT_PRESALE.onlyPresale),
+    },
     plans: PLAN_IDS.map((id) => {
       const presalePrice = active ? settings.presale.prices[id] : undefined;
       return {
@@ -69,6 +74,8 @@ export async function listPlans() {
         price: presalePrice || settings.regular[id],
         regularPrice: settings.regular[id],
         isPresale: Boolean(presalePrice),
+        // En modo "solo preventa" los demás planes se muestran con su precio normal pero no se venden.
+        available: !(active && (settings.presale.onlyPresale ?? DEFAULT_PRESALE.onlyPresale)) || Boolean(presalePrice),
       };
     }),
   };
@@ -82,7 +89,7 @@ function price(value: unknown, label: string): number {
 
 /** body: { regular: {monthly, semester, annual}, presale: { deadline, prices: {plan?: number} } } */
 export async function updatePrices(input: unknown) {
-  const body = (input ?? {}) as { regular?: Record<string, unknown>; presale?: { deadline?: unknown; prices?: Record<string, unknown> } };
+  const body = (input ?? {}) as { regular?: Record<string, unknown>; presale?: { deadline?: unknown; prices?: Record<string, unknown>; onlyPresale?: unknown } };
   const regular = Object.fromEntries(
     PLAN_IDS.map((id) => [id, price(body.regular?.[id], COACHING_PLANS[id].name)]),
   ) as Prices;
@@ -96,7 +103,7 @@ export async function updatePrices(input: unknown) {
   }
   await Setting.findOneAndUpdate(
     { key: PRICES_KEY },
-    { value: { regular, presale: { deadline: deadline.toISOString(), prices: presalePrices } } },
+    { value: { regular, presale: { deadline: deadline.toISOString(), prices: presalePrices, onlyPresale: body.presale?.onlyPresale !== false } } },
     { upsert: true },
   );
   return listPlans();
@@ -234,6 +241,10 @@ export async function checkout(intakeId: string, planInput: unknown, acceptedTer
     if (!coupon || coupon.code !== couponInput.trim().toUpperCase()) {
       throw new CustomError("Este cupón venció o no corresponde a tu formulario", 400);
     }
+  }
+  const { plans: available } = await listPlans();
+  if (!available.find((p) => p.id === plan)?.available) {
+    throw new CustomError("Por ahora solo está disponible la preventa del Anual VIP", 400);
   }
   const { amount, discounted } = await priceWithCoupon(plan, coupon?.percent ?? null);
   const [name, ...rest] = intake.basics.name.split(/\s+/);
