@@ -1,5 +1,7 @@
 import { Request, Response, NextFunction } from "express";
 import { successResponse } from "../helpers/response.helper";
+import { CustomError } from "../errors/customError.error";
+import type { AuthRequest } from "../types/AuthRequest";
 import * as coachingService from "../services/coaching.service";
 import { runDailyFollowUp } from "../services/coachingFollowUp.service";
 
@@ -68,6 +70,15 @@ export async function followUpCron(req: Request, res: Response, next: NextFuncti
     const proto = String(req.headers["x-forwarded-proto"] || req.protocol);
     const apiBase = `${proto}://${req.get("host")}/api`;
     successResponse(res, await runDailyFollowUp(apiBase), "Follow-up done");
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function mine(req: AuthRequest, res: Response, next: NextFunction) {
+  try {
+    if (!req.user) throw new CustomError("Unauthorized", 401);
+    successResponse(res, await coachingService.mine(req.user.userId), "My coaching");
   } catch (error) {
     next(error);
   }

@@ -1,9 +1,11 @@
 import { Router } from "express";
 import * as coachingController from "../controllers/coaching.controller";
+import { authMiddleware } from "../middlewares/auth.middleware";
 
 const router = Router();
 
 router.get("/plans", coachingController.plans);
+router.get("/mine", authMiddleware, coachingController.mine);
 router.post("/intakes", coachingController.submit);
 router.post("/intakes/:id/checkout", coachingController.checkout);
 router.get("/intakes/:id/retomar", coachingController.resume);

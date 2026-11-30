@@ -358,3 +358,25 @@ export async function setReviewed(id: string, reviewed: boolean) {
   if (!intake) throw new CustomError("Formulario no encontrado", 404);
   return { intake };
 }
+
+/** "Mi asesoría": el formulario más reciente de la clienta con sesión. */
+export async function mine(userId: string) {
+  const user = await User.findById(userId).lean();
+  if (!user) throw new CustomError("Usuario no encontrado", 404);
+  const intake = await CoachingIntake.findOne({
+    $or: [{ user: user._id }, { "basics.email": user.email }],
+  }).sort({ paidAt: -1, createdAt: -1 }).lean();
+  return {
+    name: user.name,
+    accessUntil: user.accessUntil,
+    intake: intake && {
+      status: intake.status,
+      plan: intake.chosenPlan ? COACHING_PLANS[intake.chosenPlan].name : null,
+      suggestedPlan: COACHING_PLANS[intake.suggestedPlan].name,
+      paidAt: intake.paidAt,
+      reviewed: Boolean(intake.reviewedAt),
+      createdAt: intake.createdAt,
+      answers: { goal: intake.answers.goal, place: intake.answers.place, days: intake.answers.days },
+    },
+  };
+}
