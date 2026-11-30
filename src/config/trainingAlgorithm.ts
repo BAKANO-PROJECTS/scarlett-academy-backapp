@@ -81,7 +81,7 @@ export function chooseTemplate(a: CoachingAnswers, age: number, archetype: Coach
     return { key: "mas_40_salud", place: "home", reason: "Entrenas en casa sin equipo: plan con tu peso corporal y objetos de casa." };
   }
   const place = a.place === "gym" ? "gym" : "home";
-  if (archetype) return { key: archetype, place, reason: "Tu perfil coincide con esta plantilla." };
+  if (archetype) return { key: archetype, place, reason: "Armado según tu objetivo, cómo responde tu cuerpo y los días que puedes entrenar." };
   if (a.days === "5+") return { key: "estancada", place, reason: "Entrenas 5 días o más: bloques por zonas." };
   if (a.days === "4") return { key: "flaca_pierna", place, reason: "Entrenas 4 días: superior e inferior." };
   const beginner = a.experience === "never" || a.experience === "cardio_only";
