@@ -42,8 +42,9 @@ export async function ensurePlanForIntake(intake: ICoachingIntake) {
     reason: choice.reason,
     days,
     schedule: buildSchedule(days.map((d) => d.key)),
-    // Con alertas (lesión, embarazo, condición hormonal, comida) Scarlett lo revisa antes.
-    status: intake.alerts.length ? "review" : "active",
+    // Sale automático del algoritmo. Las alertas siguen avisando a Scarlett (correo y admin)
+    // y los avisos por lesión van dentro de cada ejercicio.
+    status: "active",
   });
 }
 
