@@ -25,8 +25,6 @@ interface Offer {
   accessMonths: number;
   isPresale: boolean;
   reference: string;
-  /** Cuenta ya resuelta por quien vende (asesorías); si falta, se usa la del reto. */
-  member?: { userId: string; isNew: boolean; plainPassword: string | null };
 }
 
 function retoOffer(): Offer {
@@ -126,12 +124,8 @@ async function preparePaymentRecord(
   offer: Offer = retoOffer(),
 ) {
 
-  let member = offer.member;
-  if (!member) {
-    const guest = await findOrCreateGuestUser(guestData);
-    member = { userId: guest.user._id.toString(), isNew: guest.isNew, plainPassword: guest.plainPassword };
-  }
-  const { userId, isNew, plainPassword } = member;
+  const { user, isNew, plainPassword } = await findOrCreateGuestUser(guestData);
+  const userId = user._id.toString();
 
   const amountCents = Math.round(offer.amount * 100);
   // Payphone limita clientTransactionId a 50 caracteres.
@@ -297,7 +291,7 @@ export async function confirmPayment(id: string, clientTxId: string) {
       };
     }
 
-    // Asesorías: la cuenta es compartida con metodosk.ec, se trata aparte.
+    // Asesorías: no cambian la contraseña de una cuenta existente (ver coaching.service).
     if (payment.plan !== "reto") {
       return {
         status,
