@@ -4,6 +4,7 @@ import { upload } from "../middlewares/upload.middleware";
 import * as adminController from "../controllers/admin.controller";
 import * as manualPaymentController from "../controllers/manualPayment.controller";
 import * as coachingController from "../controllers/coaching.controller";
+import * as trainingController from "../controllers/training.controller";
 
 const router = Router();
 
@@ -33,5 +34,6 @@ router.delete(
 router.get("/coaching/intakes", adminMiddleware, coachingController.adminList);
 router.put("/coaching/intakes/:id/review", adminMiddleware, coachingController.adminReview);
 router.put("/coaching/prices", adminMiddleware, coachingController.adminUpdatePrices);
+router.put("/coaching/intakes/:id/approve-plan", adminMiddleware, trainingController.approve);
 
 export default router;

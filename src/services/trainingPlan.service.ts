@@ -1,0 +1,163 @@
+import { Types } from "mongoose";
+import { CustomError } from "../errors/customError.error";
+import { CoachingIntake, type ICoachingIntake } from "../models/CoachingIntake";
+import { TrainingPlan, type ITrainingPlan } from "../models/TrainingPlan";
+import { WorkoutLog } from "../models/WorkoutLog";
+import { User } from "../models/User";
+import { TEMPLATES } from "../config/trainingTemplates";
+import { WEEKS, buildDays, buildSchedule, chooseTemplate, suggestNext, type LoggedSet } from "../config/trainingAlgorithm";
+
+/** Arma la Fase 1 de un formulario pagado (una sola vez por formulario). */
+export async function ensurePlanForIntake(intake: ICoachingIntake) {
+  if (!intake.user) return null;
+  const existing = await TrainingPlan.findOne({ intake: intake._id });
+  if (existing) return existing;
+  const choice = chooseTemplate(intake.answers, intake.basics.age, intake.archetype);
+  const template = TEMPLATES[choice.key];
+  const days = buildDays(template, choice.place, intake.answers.conditions);
+  return TrainingPlan.create({
+    user: intake.user,
+    intake: intake._id,
+    templateKey: choice.key,
+    place: choice.place,
+    title: template.title.split("—")[1]?.trim() || template.title,
+    summary: template.summary,
+    why: template.why,
+    extra: template.extra ?? null,
+    reason: choice.reason,
+    days,
+    schedule: buildSchedule(days.map((d) => d.key)),
+    // Con alertas (lesión, embarazo, condición hormonal, comida) Scarlett lo revisa antes.
+    status: intake.alerts.length ? "review" : "active",
+  });
+}
+
+async function planForUser(userId: string): Promise<ITrainingPlan | null> {
+  const plan = await TrainingPlan.findOne({ user: userId }).sort({ createdAt: -1 });
+  if (plan) return plan;
+  const user = await User.findById(userId).lean();
+  if (!user) return null;
+  const intake = await CoachingIntake.findOne({
+    status: "paid",
+    $or: [{ user: user._id }, { "basics.email": user.email }],
+  }).sort({ paidAt: -1 });
+  if (!intake) return null;
+  if (!intake.user) { intake.user = user._id as Types.ObjectId; await intake.save(); }
+  return ensurePlanForIntake(intake);
+}
+
+/** Último registro de cada ejercicio (por nombre: el mismo ejercicio puede repetirse en días distintos). */
+function lastByName(logs: { entries: { name: string; sets: LoggedSet[] }[] }[]) {
+  const last = new Map<string, LoggedSet[]>();
+  for (const log of logs) for (const e of log.entries) if (!last.has(e.name) && e.sets.length) last.set(e.name, e.sets);
+  return last;
+}
+
+export async function getPlan(userId: string) {
+  const plan = await planForUser(userId);
+  if (!plan) return { plan: null };
+  const logs = await WorkoutLog.find({ plan: plan._id }).sort({ completedAt: -1 }).lean();
+  const done = new Set(logs.map((l) => `${l.week}-${l.session}`));
+  let next: { week: number; session: number; dayKey: string } | null = null;
+  for (let w = 0; w < plan.schedule.length && !next; w++) {
+    for (let s = 0; s < plan.schedule[w]!.length; s++) {
+      if (!done.has(`${w + 1}-${s}`)) { next = { week: w + 1, session: s, dayKey: plan.schedule[w]![s]! }; break; }
+    }
+  }
+  const last = lastByName(logs);
+  // Sugerencia para cada ejercicio de la próxima sesión, con el RIR de esa semana.
+  const suggestions: Record<string, { weight: number | null; text: string; last: LoggedSet[] | null }> = {};
+  const nextDay = next ? plan.days.find((d) => d.key === next!.dayKey) : null;
+  for (const ex of nextDay?.exercises ?? []) {
+    const prev = last.get(ex.name) ?? null;
+    suggestions[ex.id] = { ...suggestNext(ex, prev, next!.week), last: prev };
+  }
+  return {
+    plan: {
+      id: String(plan._id),
+      status: plan.status,
+      title: plan.title,
+      summary: plan.summary,
+      why: plan.why,
+      extra: plan.extra,
+      reason: plan.reason,
+      place: plan.place,
+      days: plan.days,
+      schedule: plan.schedule,
+    },
+    weeks: WEEKS,
+    completed: logs.map((l) => ({ week: l.week, session: l.session, dayKey: l.dayKey, completedAt: l.completedAt })),
+    next,
+    suggestions,
+  };
+}
+
+const num = (v: unknown, min: number, max: number) => {
+  if (v === null || v === undefined || v === "") return null;
+  const n = Number(v);
+  return Number.isFinite(n) && n >= min && n <= max ? Math.round(n * 10) / 10 : null;
+};
+
+export async function saveSession(userId: string, body: unknown) {
+  const plan = await planForUser(userId);
+  if (!plan) throw new CustomError("Todavía no tienes un plan", 404);
+  if (plan.status !== "active") throw new CustomError("Scarlett está revisando tu plan. Te avisamos cuando esté listo.", 409);
+  const b = (body ?? {}) as { week?: unknown; session?: unknown; entries?: unknown };
+  const week = Number(b.week);
+  const session = Number(b.session);
+  const dayKey = plan.schedule[week - 1]?.[session];
+  if (!dayKey) throw new CustomError("Sesión inválida", 400);
+  const day = plan.days.find((d) => d.key === dayKey)!;
+  if (!Array.isArray(b.entries)) throw new CustomError("Faltan los ejercicios", 400);
+  const entries = day.exercises.map((ex) => {
+    const raw = (b.entries as { exerciseId?: string; sets?: unknown[] }[]).find((e) => e.exerciseId === ex.id);
+    const sets = (Array.isArray(raw?.sets) ? raw!.sets : []).slice(0, 10).map((s) => {
+      const x = (s ?? {}) as Record<string, unknown>;
+      return { weight: num(x.weight, 0, 500), reps: num(x.reps, 0, 300), rir: num(x.rir, 0, 5) };
+    });
+    return { exerciseId: ex.id, name: ex.name, sets };
+  });
+  await WorkoutLog.findOneAndUpdate(
+    { plan: plan._id, week, session },
+    { user: plan.user, plan: plan._id, week, session, dayKey, entries, completedAt: new Date() },
+    { upsert: true, new: true },
+  );
+  return getPlan(userId);
+}
+
+/** Historial por ejercicio: la mejor serie de cada sesión. */
+export async function progress(userId: string) {
+  const plan = await planForUser(userId);
+  if (!plan) return { exercises: [] };
+  const logs = await WorkoutLog.find({ plan: plan._id }).sort({ completedAt: 1 }).lean();
+  const byName = new Map<string, { date: Date; week: number; weight: number | null; reps: number | null }[]>();
+  for (const log of logs) {
+    for (const e of log.entries) {
+      const best = [...e.sets].sort((a, b) => (b.weight ?? 0) - (a.weight ?? 0) || (b.reps ?? 0) - (a.reps ?? 0))[0];
+      if (!best) continue;
+      if (!byName.has(e.name)) byName.set(e.name, []);
+      byName.get(e.name)!.push({ date: log.completedAt, week: log.week, weight: best.weight, reps: best.reps });
+    }
+  }
+  return { sessions: logs.length, exercises: [...byName.entries()].map(([name, history]) => ({ name, history })) };
+}
+
+// ---------- Admin ----------
+
+export async function plansForIntakes(intakeIds: Types.ObjectId[]) {
+  const plans = await TrainingPlan.find({ intake: { $in: intakeIds } }, { intake: 1, status: 1, title: 1, place: 1 }).lean();
+  return new Map(plans.map((p) => [String(p.intake), { status: p.status, title: p.title, place: p.place }]));
+}
+
+export async function approvePlan(intakeId: string) {
+  if (!Types.ObjectId.isValid(intakeId)) throw new CustomError("Formulario no encontrado", 404);
+  const intake = await CoachingIntake.findById(intakeId);
+  if (!intake) throw new CustomError("Formulario no encontrado", 404);
+  if (intake.status !== "paid") throw new CustomError("El formulario aún no está pagado", 400);
+  const plan = await ensurePlanForIntake(intake);
+  if (!plan) throw new CustomError("La clienta todavía no tiene cuenta", 400);
+  plan.status = "active";
+  plan.approvedAt = new Date();
+  await plan.save();
+  return { status: plan.status };
+}

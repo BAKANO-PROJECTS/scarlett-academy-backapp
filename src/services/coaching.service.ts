@@ -20,6 +20,7 @@ import {
   type CoachingPlanId,
 } from "../config/coaching";
 import { prepareRetoPaymentBox } from "./payment.service";
+import { ensurePlanForIntake, plansForIntakes } from "./trainingPlan.service";
 import { sendCoachingIntakePaidEmail, sendCoachingWelcomeEmail } from "../helpers/email.helper";
 
 const PRICES_KEY = "coachingPrices";
@@ -318,6 +319,9 @@ export async function grantCoachingAccess(payment: IPayment, alreadyApproved: bo
   await markIntakePaid(payment.clientTransactionId).catch((err) =>
     console.error("[Coaching] Failed to mark intake as paid:", err),
   );
+  // La Fase 1 queda armada apenas paga, para que Scarlett la vea (y la apruebe si tiene alertas).
+  const paidIntake = await CoachingIntake.findOne({ clientTransactionId: payment.clientTransactionId });
+  if (paidIntake) await ensurePlanForIntake(paidIntake).catch((err) => console.error("[Coaching] Failed to build plan:", err));
 
   return {
     isNewUser: payment.isNewUser,
@@ -355,8 +359,9 @@ export async function listIntakes(query: { status?: string; alerts?: string }) {
   const filter: Record<string, unknown> = {};
   if (query.status && ["submitted", "checkout", "paid"].includes(query.status)) filter.status = query.status;
   if (query.alerts === "true") filter["alerts.0"] = { $exists: true };
-  const intakes = await CoachingIntake.find(filter).sort({ createdAt: -1 }).limit(500).lean();
-  return { intakes };
+  const found = await CoachingIntake.find(filter).sort({ createdAt: -1 }).limit(500).lean();
+  const plans = await plansForIntakes(found.map((i) => i._id as Types.ObjectId));
+  return { intakes: found.map((i) => ({ ...i, plan: plans.get(String(i._id)) ?? null })) };
 }
 
 export async function setReviewed(id: string, reviewed: boolean) {
