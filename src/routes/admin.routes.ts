@@ -3,6 +3,7 @@ import { adminMiddleware } from "../middlewares/admin.middleware";
 import { upload } from "../middlewares/upload.middleware";
 import * as adminController from "../controllers/admin.controller";
 import * as manualPaymentController from "../controllers/manualPayment.controller";
+import * as coachingController from "../controllers/coaching.controller";
 
 const router = Router();
 
@@ -28,5 +29,9 @@ router.delete(
   adminMiddleware,
   manualPaymentController.remove,
 );
+
+router.get("/coaching/intakes", adminMiddleware, coachingController.adminList);
+router.put("/coaching/intakes/:id/review", adminMiddleware, coachingController.adminReview);
+router.put("/coaching/prices", adminMiddleware, coachingController.adminUpdatePrices);
 
 export default router;

@@ -1,7 +1,7 @@
 import { Schema, model, Document, Types } from "mongoose";
 
 /** "reto" es el plan vigente (pago único, 3 meses). monthly/annual quedan por histórico. */
-export type PaymentPlan = "reto" | "monthly" | "annual";
+export type PaymentPlan = "reto" | "monthly" | "semester" | "annual";
 
 export interface IPayment extends Document {
   user: Types.ObjectId;
@@ -29,7 +29,7 @@ const paymentSchema = new Schema<IPayment>(
     user: { type: Schema.Types.ObjectId, ref: "User", required: true },
     plan: {
       type: String,
-      enum: ["reto", "monthly", "annual"],
+      enum: ["reto", "monthly", "semester", "annual"],
       required: true,
       default: "reto",
     },

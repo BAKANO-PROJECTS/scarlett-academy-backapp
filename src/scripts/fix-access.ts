@@ -11,7 +11,8 @@ function addMonths(date: Date, months: number): Date {
   return result;
 }
 
-function planMonths(plan: "reto" | "monthly" | "annual"): number {
+function planMonths(plan: "reto" | "monthly" | "semester" | "annual"): number {
+  if (plan === "semester") return 6;
   if (plan === "annual") return 12;
   if (plan === "monthly") return 1;
   return ACCESS_MONTHS;
@@ -41,7 +42,7 @@ async function main() {
       .lean(),
   ]);
 
-  type PaymentLike = { plan: "reto" | "monthly" | "annual"; date: Date };
+  type PaymentLike = { plan: "reto" | "monthly" | "semester" | "annual"; date: Date };
 
   const candidates: PaymentLike[] = [];
   if (latestPayphone) {

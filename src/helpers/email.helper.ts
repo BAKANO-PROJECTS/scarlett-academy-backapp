@@ -289,3 +289,48 @@ export async function sendManualPaymentReceiptEmail(
     `,
   });
 }
+
+const COACHING_ALERT_LABELS: Record<string, string> = {
+  medical_authorization: "Embarazo o postparto: pedir autorización médica",
+  hormonal: "Condición hormonal o perimenopausia",
+  injury: "Lesión: revisar la descripción",
+  food_relationship: "Relación con la comida: revisión personal",
+};
+
+const COACHING_ARCHETYPE_LABELS: Record<string, string> = {
+  mama_sin_tiempo: "Mamá sin tiempo",
+  flaca_pierna: "Flaca que quiere pierna",
+  estancada: "Se estancó",
+  mas_40_salud: "+40 por salud",
+};
+
+/** Aviso interno a Scarlett: nueva clienta de asesoría con pago aprobado. */
+export async function sendCoachingIntakePaidEmail(input: {
+  to: string;
+  name: string;
+  plan: string;
+  alerts: string[];
+  archetype: string | null;
+  whatsapp: string;
+  adminUrl: string;
+}): Promise<void> {
+  const alerts = input.alerts.length
+    ? `<p><strong>Revisar antes de enviar el plan:</strong></p><ul>${input.alerts
+        .map((a) => `<li>${escapeHtml(COACHING_ALERT_LABELS[a] || a)}</li>`)
+        .join("")}</ul>`
+    : "<p>Sin alertas.</p>";
+  await getResend().emails.send({
+    from: getSender(),
+    to: input.to,
+    subject: `${input.alerts.length ? "⚠️ " : ""}Nueva asesoría ${input.plan}: ${input.name}`,
+    html: `
+      <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; color: #12110f;">
+        <h2 style="margin-top: 0;">${escapeHtml(input.name)} pagó la asesoría ${escapeHtml(input.plan)}</h2>
+        <p><strong>WhatsApp:</strong> ${escapeHtml(input.whatsapp)}</p>
+        <p><strong>Arquetipo:</strong> ${escapeHtml(input.archetype ? COACHING_ARCHETYPE_LABELS[input.archetype] || input.archetype : "Sin arquetipo claro")}</p>
+        ${alerts}
+        <p><a href="${escapeHtml(input.adminUrl)}">Ver el formulario completo</a></p>
+      </div>
+    `,
+  });
+}

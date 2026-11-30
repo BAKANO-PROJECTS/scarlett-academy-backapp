@@ -15,6 +15,28 @@ import {
   resolveFrontendUrl,
 } from "../config/environments";
 import { ACCESS_MONTHS, PAYMENT_REFERENCE, currentPricing } from "../config/pricing";
+import type { PaymentPlan } from "../models/Payment";
+import { markIntakePaid } from "./coaching.service";
+
+/** Lo que se cobra. Por defecto, el reto con el precio vigente. */
+interface Offer {
+  plan: PaymentPlan;
+  amount: number;
+  accessMonths: number;
+  isPresale: boolean;
+  reference: string;
+}
+
+function retoOffer(): Offer {
+  const pricing = currentPricing();
+  return {
+    plan: "reto",
+    amount: pricing.amount,
+    accessMonths: pricing.accessMonths,
+    isPresale: pricing.isPresale,
+    reference: PAYMENT_REFERENCE,
+  };
+}
 
 const PAYPHONE_BASE_URL = "https://pay.payphonetodoesposible.com/api/button";
 const PAYPHONE_BOX_CONFIRM_URL =
@@ -99,23 +121,23 @@ async function findOrCreateGuestUser(input: {
 async function preparePaymentRecord(
   guestData: { email: string; name: string; lastName: string },
   environment: PayphoneEnvironment,
+  offer: Offer = retoOffer(),
 ) {
-  const pricing = currentPricing();
 
   const { user, isNew, plainPassword } = await findOrCreateGuestUser(guestData);
   const userId = user._id.toString();
 
-  const amountCents = Math.round(pricing.amount * 100);
+  const amountCents = Math.round(offer.amount * 100);
   // Payphone limita clientTransactionId a 50 caracteres.
   const clientTransactionId = `${environment}-${userId}-${Date.now()}`.slice(0, 50);
 
   await Payment.create({
     user: userId,
-    plan: "reto",
-    amount: pricing.amount,
+    plan: offer.plan,
+    amount: offer.amount,
     currency: "USD",
-    isPresale: pricing.isPresale,
-    accessMonths: pricing.accessMonths,
+    isPresale: offer.isPresale,
+    accessMonths: offer.accessMonths,
     environment,
     clientTransactionId,
     isNewUser: isNew,
@@ -123,9 +145,9 @@ async function preparePaymentRecord(
   });
 
   return {
-    amount: pricing.amount,
+    amount: offer.amount,
     amountCents,
-    isPresale: pricing.isPresale,
+    isPresale: offer.isPresale,
     clientTransactionId,
     isNewUser: isNew,
     plainPassword,
@@ -188,12 +210,13 @@ export async function prepareRetoPayment(
 export async function prepareRetoPaymentBox(
   guestData: { email: string; name: string; lastName: string },
   origin?: string,
+  offer: Offer = retoOffer(),
 ) {
   const environment = resolveEnvironment(origin);
   const credentials = getPayphoneCredentials(environment);
   const frontendUrl = resolveFrontendUrl(origin);
-  const { amount, amountCents, clientTransactionId, isPresale } =
-    await preparePaymentRecord(guestData, environment);
+  const { amount, amountCents, clientTransactionId, isPresale, userId } =
+    await preparePaymentRecord(guestData, environment, offer);
 
   return {
     token: credentials.token,
@@ -207,7 +230,7 @@ export async function prepareRetoPaymentBox(
     tip: 0,
     currency: "USD",
     clientTransactionId,
-    reference: PAYMENT_REFERENCE,
+    reference: offer.reference,
     responseUrl: `${frontendUrl}/pay-response`,
     lang: "es",
     timeZone: -5,
@@ -216,8 +239,9 @@ export async function prepareRetoPaymentBox(
     // Metadata para la UI: precio en dólares y si aplicó preventa.
     displayAmount: amount,
     isPresale,
-    accessMonths: ACCESS_MONTHS,
+    accessMonths: offer.accessMonths,
     environment,
+    userId,
   };
 }
 
@@ -243,6 +267,8 @@ export async function confirmPayment(id: string, clientTxId: string) {
       throw new CustomError("Transaction not found", 404);
     }
 
+    // Recargar /pay-response no debe volver a sumar meses de acceso.
+    const alreadyApproved = payment.status === "approved";
     let status: "approved" | "canceled" | "failed";
     if (data.statusCode === 3) status = "approved";
     else if (data.statusCode === 2) status = "canceled";
@@ -266,22 +292,30 @@ export async function confirmPayment(id: string, clientTxId: string) {
     }
 
     const user = await User.findById(payment.user);
-    if (user) {
+    if (user && !alreadyApproved) {
       if (!payment.plainPassword) {
         payment.plainPassword = generatePassword();
         user.password = await hashPassword(payment.plainPassword);
         await payment.save();
       }
-      // Todos los retos son de 3 meses desde la aprobación del pago.
-      user.accessUntil = addMonths(new Date(), payment.accessMonths || ACCESS_MONTHS);
+      // Suma los meses comprados sobre el acceso vigente (si aún no venció).
+      const now = new Date();
+      const base = user.accessUntil && user.accessUntil > now ? user.accessUntil : now;
+      user.accessUntil = addMonths(base, payment.accessMonths || ACCESS_MONTHS);
       user.subscriptionStatus = "active";
       user.accessSource = "payment";
       if (payment.isPresale) user.foundingMember = true;
       await user.save();
     }
 
+    if (payment.plan !== "reto") {
+      await markIntakePaid(clientTxId).catch((err) =>
+        console.error("[Coaching] Failed to mark intake as paid:", err),
+      );
+    }
+
     let emailSent = false;
-    if (payment.plainPassword) {
+    if (payment.plainPassword && !alreadyApproved) {
       const loginUrl = `${resolveFrontendUrl(process.env.FRONTEND_URL)}/login`;
       try {
         await sendPaymentWelcomeEmail(
