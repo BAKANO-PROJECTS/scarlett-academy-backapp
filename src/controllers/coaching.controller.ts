@@ -10,7 +10,7 @@ function requestOrigin(req: Request): string | undefined {
 
 export async function plans(_req: Request, res: Response, next: NextFunction) {
   try {
-    successResponse(res, { plans: await coachingService.listPlans() }, "Coaching plans");
+    successResponse(res, await coachingService.listPlans(), "Coaching plans");
   } catch (error) {
     next(error);
   }
@@ -28,7 +28,7 @@ export async function submit(req: Request, res: Response, next: NextFunction) {
 
 export async function checkout(req: Request, res: Response, next: NextFunction) {
   try {
-    const result = await coachingService.checkout(String(req.params.id), req.body?.plan, requestOrigin(req));
+    const result = await coachingService.checkout(String(req.params.id), req.body?.plan, req.body?.acceptedTerms, requestOrigin(req));
     successResponse(res, result, "Coaching payment box prepared");
   } catch (error) {
     next(error);
@@ -53,7 +53,7 @@ export async function adminReview(req: Request, res: Response, next: NextFunctio
 
 export async function adminUpdatePrices(req: Request, res: Response, next: NextFunction) {
   try {
-    successResponse(res, { plans: await coachingService.updatePrices(req.body) }, "Prices updated");
+    successResponse(res, await coachingService.updatePrices(req.body), "Prices updated");
   } catch (error) {
     next(error);
   }

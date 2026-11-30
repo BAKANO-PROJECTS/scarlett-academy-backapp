@@ -8,9 +8,18 @@ export type CoachingPlanId = "monthly" | "semester" | "annual";
 
 export const COACHING_PLANS: Record<CoachingPlanId, { name: string; months: number; defaultPrice: number }> = {
   monthly: { name: "Mensual", months: 1, defaultPrice: 37 },
-  semester: { name: "Semestral", months: 6, defaultPrice: 185 },
+  semester: { name: "Semestral", months: 6, defaultPrice: 246 },
   annual: { name: "Anual VIP", months: 12, defaultPrice: 397 },
 };
+
+/** Preventa por defecto: anual a $297 hasta el 15 de enero. Editable desde el admin. */
+export const DEFAULT_PRESALE = {
+  deadline: "2027-01-15T23:59:59-05:00",
+  prices: { annual: 297 } as Partial<Record<CoachingPlanId, number>>,
+};
+
+/** Versión de los términos de /terminos que acepta la clienta al pagar. */
+export const TERMS_VERSION = "2026-11-30";
 
 export const OPTIONS = {
   goal: ["fat_loss", "muscle", "both", "strength"],

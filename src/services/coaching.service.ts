@@ -1,7 +1,6 @@
 import { Types } from "mongoose";
 import { User } from "../models/User";
 import type { IPayment } from "../models/Payment";
-import { sendPaymentAccessEmail, sendPaymentWelcomeEmail } from "../helpers/email.helper";
 import { resolveFrontendUrl } from "../config/environments";
 import { sendPurchaseEvent } from "./metaPixel.service";
 import { CustomError } from "../errors/customError.error";
@@ -9,7 +8,9 @@ import { CoachingIntake } from "../models/CoachingIntake";
 import { Setting } from "../models/Setting";
 import {
   COACHING_PLANS,
+  DEFAULT_PRESALE,
   OPTIONS,
+  TERMS_VERSION,
   computeAlerts,
   computeArchetype,
   needsInjuryDescription,
@@ -18,36 +19,85 @@ import {
   type CoachingPlanId,
 } from "../config/coaching";
 import { prepareRetoPaymentBox } from "./payment.service";
-import { sendCoachingIntakePaidEmail } from "../helpers/email.helper";
+import { sendCoachingIntakePaidEmail, sendCoachingWelcomeEmail } from "../helpers/email.helper";
 
 const PRICES_KEY = "coachingPrices";
 const PLAN_IDS = Object.keys(COACHING_PLANS) as CoachingPlanId[];
 
 type Prices = Record<CoachingPlanId, number>;
+interface PriceSettings {
+  regular: Prices;
+  presale: { deadline: string; prices: Partial<Prices> };
+}
 
+async function getPriceSettings(): Promise<PriceSettings> {
+  const stored = (await Setting.findOne({ key: PRICES_KEY }).lean())?.value as Partial<PriceSettings> | undefined;
+  return {
+    regular: Object.fromEntries(
+      PLAN_IDS.map((id) => [id, stored?.regular?.[id] ?? COACHING_PLANS[id].defaultPrice]),
+    ) as Prices,
+    presale: stored?.presale ?? DEFAULT_PRESALE,
+  };
+}
+
+function presaleActive(settings: PriceSettings, now = new Date()): boolean {
+  const deadline = new Date(settings.presale.deadline);
+  return !Number.isNaN(deadline.getTime()) && now < deadline;
+}
+
+/** Precio que se cobra hoy: el de preventa si sigue vigente y el plan lo tiene. */
 export async function getPrices(): Promise<Prices> {
-  const stored = (await Setting.findOne({ key: PRICES_KEY }).lean())?.value as Partial<Prices> | undefined;
+  const settings = await getPriceSettings();
+  const active = presaleActive(settings);
   return Object.fromEntries(
-    PLAN_IDS.map((id) => [id, stored?.[id] ?? COACHING_PLANS[id].defaultPrice]),
+    PLAN_IDS.map((id) => [id, (active && settings.presale.prices[id]) || settings.regular[id]]),
   ) as Prices;
 }
 
 export async function listPlans() {
-  const prices = await getPrices();
-  return PLAN_IDS.map((id) => ({ id, name: COACHING_PLANS[id].name, months: COACHING_PLANS[id].months, price: prices[id] }));
+  const settings = await getPriceSettings();
+  const active = presaleActive(settings);
+  return {
+    presale: { active, deadline: settings.presale.deadline, prices: settings.presale.prices },
+    plans: PLAN_IDS.map((id) => {
+      const presalePrice = active ? settings.presale.prices[id] : undefined;
+      return {
+        id,
+        name: COACHING_PLANS[id].name,
+        months: COACHING_PLANS[id].months,
+        price: presalePrice || settings.regular[id],
+        regularPrice: settings.regular[id],
+        isPresale: Boolean(presalePrice),
+      };
+    }),
+  };
 }
 
+function price(value: unknown, label: string): number {
+  const n = Number(value);
+  if (!Number.isFinite(n) || n < 1 || n > 10000) throw new CustomError(`Precio inválido: ${label}`, 400);
+  return Math.round(n * 100) / 100;
+}
+
+/** body: { regular: {monthly, semester, annual}, presale: { deadline, prices: {plan?: number} } } */
 export async function updatePrices(input: unknown) {
-  const body = (input ?? {}) as Record<string, unknown>;
-  const prices = {} as Prices;
+  const body = (input ?? {}) as { regular?: Record<string, unknown>; presale?: { deadline?: unknown; prices?: Record<string, unknown> } };
+  const regular = Object.fromEntries(
+    PLAN_IDS.map((id) => [id, price(body.regular?.[id], COACHING_PLANS[id].name)]),
+  ) as Prices;
+  const deadline = new Date(String(body.presale?.deadline ?? ""));
+  if (Number.isNaN(deadline.getTime())) throw new CustomError("Fecha de fin de preventa inválida", 400);
+  const presalePrices: Partial<Prices> = {};
   for (const id of PLAN_IDS) {
-    const value = Number(body[id]);
-    if (!Number.isFinite(value) || value < 1 || value > 10000) {
-      throw new CustomError(`Precio inválido para ${COACHING_PLANS[id].name}`, 400);
-    }
-    prices[id] = Math.round(value * 100) / 100;
+    const raw = body.presale?.prices?.[id];
+    if (raw === undefined || raw === null || raw === "") continue;
+    presalePrices[id] = price(raw, `preventa ${COACHING_PLANS[id].name}`);
   }
-  await Setting.findOneAndUpdate({ key: PRICES_KEY }, { value: prices }, { upsert: true });
+  await Setting.findOneAndUpdate(
+    { key: PRICES_KEY },
+    { value: { regular, presale: { deadline: deadline.toISOString(), prices: presalePrices } } },
+    { upsert: true },
+  );
   return listPlans();
 }
 
@@ -121,13 +171,14 @@ export async function submitIntake(body: unknown) {
   return { intakeId: intake.id as string, suggestedPlan: intake.suggestedPlan };
 }
 
-export async function checkout(intakeId: string, planInput: unknown, origin?: string) {
+export async function checkout(intakeId: string, planInput: unknown, acceptedTerms: unknown, origin?: string) {
   if (!Types.ObjectId.isValid(intakeId)) throw new CustomError("Formulario no encontrado", 404);
   if (!PLAN_IDS.includes(planInput as CoachingPlanId)) throw new CustomError("Plan inválido", 400);
   const plan = planInput as CoachingPlanId;
   const intake = await CoachingIntake.findById(intakeId);
   if (!intake) throw new CustomError("Formulario no encontrado", 404);
   if (intake.status === "paid") throw new CustomError("Este formulario ya tiene un pago aprobado", 409);
+  if (acceptedTerms !== true) throw new CustomError("Acepta los términos y condiciones para continuar", 400);
 
   const prices = await getPrices();
   const [name, ...rest] = intake.basics.name.split(/\s+/);
@@ -145,6 +196,8 @@ export async function checkout(intakeId: string, planInput: unknown, origin?: st
 
   intake.chosenPlan = plan;
   intake.status = "checkout";
+  intake.termsAcceptedAt = new Date();
+  intake.termsVersion = TERMS_VERSION;
   intake.clientTransactionId = box.clientTransactionId;
   intake.user = new Types.ObjectId(box.userId);
   await intake.save();
@@ -178,8 +231,14 @@ export async function grantCoachingAccess(payment: IPayment, alreadyApproved: bo
 
     const loginUrl = `${resolveFrontendUrl(process.env.FRONTEND_URL)}/login`;
     try {
-      if (payment.plainPassword) await sendPaymentWelcomeEmail(user.email, user.name, payment.plainPassword, loginUrl);
-      else await sendPaymentAccessEmail(user.email, user.name, loginUrl);
+      await sendCoachingWelcomeEmail({
+        to: user.email,
+        name: user.name,
+        plan: COACHING_PLANS[payment.plan as CoachingPlanId]?.name ?? "online",
+        accessUntil: user.accessUntil!,
+        password: payment.plainPassword,
+        loginUrl,
+      });
       emailSent = true;
     } catch (err) {
       console.error("[Coaching] Failed to send access email:", err);
