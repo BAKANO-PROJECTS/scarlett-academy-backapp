@@ -7,6 +7,21 @@ import { User } from "../models/User";
 import { TEMPLATES } from "../config/trainingTemplates";
 import { WEEKS, buildDays, buildSchedule, chooseTemplate, suggestNext, type LoggedSet } from "../config/trainingAlgorithm";
 
+/**
+ * Título que ve la clienta. Los títulos de las plantillas ("la flaca que quiere
+ * pierna") son el arquetipo interno: solo los ve Scarlett.
+ */
+function clientTitle(key: string, place: "gym" | "home", dayCount: number): string {
+  const base: Record<string, string> = {
+    mama_sin_tiempo: "Cuerpo completo",
+    flaca_pierna: "Superior e inferior",
+    estancada: "Bloques por zonas",
+    mas_40_salud: "Fuerza de cuerpo completo",
+  };
+  const perWeek = dayCount === 2 ? 3 : dayCount;
+  return `${base[key] ?? "Tu plan"} · ${perWeek} días por semana${place === "home" ? " en casa" : ""}`;
+}
+
 /** Arma la Fase 1 de un formulario pagado (una sola vez por formulario). */
 export async function ensurePlanForIntake(intake: ICoachingIntake) {
   if (!intake.user) return null;
@@ -20,7 +35,7 @@ export async function ensurePlanForIntake(intake: ICoachingIntake) {
     intake: intake._id,
     templateKey: choice.key,
     place: choice.place,
-    title: template.title.split("—")[1]?.trim() || template.title,
+    title: clientTitle(choice.key, choice.place, days.length),
     summary: template.summary,
     why: template.why,
     extra: template.extra ?? null,
@@ -76,10 +91,8 @@ export async function getPlan(userId: string) {
     plan: {
       id: String(plan._id),
       status: plan.status,
+      // summary/why/extra son notas de coach para Scarlett (p. ej. "no hablarle de calorías"): no van a la clienta.
       title: plan.title,
-      summary: plan.summary,
-      why: plan.why,
-      extra: plan.extra,
       reason: plan.reason,
       place: plan.place,
       days: plan.days,
