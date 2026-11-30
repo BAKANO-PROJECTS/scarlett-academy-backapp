@@ -389,8 +389,8 @@ export async function sendCoachingWelcomeEmail(input: {
       </td></tr>
       <tr><td style="padding:24px 32px 8px;font:700 11px Arial,sans-serif;letter-spacing:1.5px;text-transform:uppercase;color:#6D655E;">Lo que sigue</td></tr>
       ${step("1", "Scarlett revisa tu formulario", "Lee tus respuestas antes de armar tu plan.")}
-      ${step("2", "Te escribimos por WhatsApp", "Para tu evaluación inicial y lo que necesitemos saber de ti.")}
-      ${step("3", "Recibes tu plan de la Fase 1", "Cuatro semanas pensadas para ti, en casa o en el gimnasio.")}
+      ${step("2", "Tu Fase 1 aparece en tu cuenta", "Cuatro semanas pensadas para ti, en casa o en el gimnasio, en «Mi asesoría».")}
+      ${step("3", "Te avisamos cuando esté lista", "Por WhatsApp y por correo, solo para avisarte.")}
       ${credentials}
       <tr><td style="padding:16px 32px 32px;">
         <a href="${escapeHtml(input.loginUrl)}" style="display:inline-block;background:#12110F;color:#FFFAF4;font:700 15px Arial,sans-serif;text-decoration:none;padding:16px 28px;border-radius:999px;">Entrar a mi cuenta</a>
