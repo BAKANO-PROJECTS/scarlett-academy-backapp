@@ -407,3 +407,52 @@ export async function sendCoachingWelcomeEmail(input: {
 </body></html>`,
   });
 }
+
+/** Correo diario de seguimiento a quien llenó el formulario y no pagó. */
+export async function sendCoachingFollowUpEmail(input: {
+  to: string;
+  copy: { subject: string; title: string; paragraphs: string[]; cta: string };
+  ctaUrl: string;
+  unsubscribeUrl: string;
+  day: number;
+}): Promise<void> {
+  // Rota la foto para que cada día se vea distinto.
+  const photos = ["sk-13", "sk-15", "sk-16", "sk-14"];
+  const hero = `${CLD}/w_1200,h_640,c_fill,g_face,q_auto,f_jpg/metodosk/${photos[input.day % photos.length]}`;
+  const portrait = `${CLD}/w_240,h_240,c_fill,g_face,q_auto,f_jpg/metodosk/sk-14`;
+  // Los párrafos traen <strong> propios (cupón); el resto del texto viene de plantillas fijas.
+  const body = input.copy.paragraphs.filter(Boolean)
+    .map((p) => `<p style="margin:0 0 14px;font:15px/1.6 Arial,sans-serif;color:#4E4943;">${p}</p>`).join("");
+
+  const { error } = await getResend().emails.send({
+    from: getSender(),
+    to: input.to,
+    subject: input.copy.subject,
+    headers: {
+      "List-Unsubscribe": `<${input.unsubscribeUrl}>`,
+      "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
+    },
+    html: `<!doctype html><html lang="es"><body style="margin:0;padding:0;background:#F3EDE4;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#F3EDE4;"><tr><td align="center" style="padding:24px 12px;">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;background:#FFFAF4;border-radius:16px;overflow:hidden;">
+      <tr><td><img src="${hero}" width="600" alt="Scarlett Córdova" style="display:block;width:100%;height:auto;border:0;"></td></tr>
+      <tr><td style="padding:32px 32px 8px;">
+        <h1 style="margin:0 0 16px;font:900 30px/1.1 Arial,sans-serif;text-transform:uppercase;letter-spacing:-0.5px;color:#12110F;">${escapeHtml(input.copy.title)}</h1>
+        ${body}
+      </td></tr>
+      <tr><td style="padding:8px 32px 32px;">
+        <a href="${escapeHtml(input.ctaUrl)}" style="display:inline-block;background:#FF4B2B;color:#ffffff;font:800 15px Arial,sans-serif;text-transform:uppercase;letter-spacing:0.5px;text-decoration:none;padding:16px 28px;border-radius:999px;">${escapeHtml(input.copy.cta)}</a>
+      </td></tr>
+      <tr><td style="padding:0 32px 32px;">
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#12110F;border-radius:12px;"><tr>
+          <td style="padding:16px;width:64px;" valign="middle"><img src="${portrait}" width="56" height="56" alt="" style="display:block;border-radius:50%;border:0;"></td>
+          <td style="padding:16px 16px 16px 0;font:14px/1.5 Arial,sans-serif;color:#FFFAF4;" valign="middle"><strong>Scarlett Córdova</strong><br><span style="color:#D7FF45;">@scarlettcordova9</span></td>
+        </tr></table>
+      </td></tr>
+    </table>
+    <p style="margin:16px 0 0;font:12px/1.6 Arial,sans-serif;color:#6D655E;">Recibes este correo porque llenaste el formulario de asesorías en scarlettcordova.com.<br><a href="${escapeHtml(input.unsubscribeUrl)}" style="color:#6D655E;">No quiero recibir más correos</a></p>
+  </td></tr></table>
+</body></html>`,
+  });
+  if (error) throw new Error(error.message);
+}

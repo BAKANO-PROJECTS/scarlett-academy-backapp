@@ -25,3 +25,23 @@ assert.equal(computeArchetype(a({ goal: "strength" }), 45), "mas_40_salud");
 assert.equal(computeArchetype(a({ goal: "both" }), 25), null);
 
 console.log("coaching rules OK");
+
+// Seguimiento: días, tramos de cupón y códigos.
+import { couponCode, followUpCopy, followUpDay, tierForDay, tierValidUntil } from "../config/coachingFollowUp";
+const t0 = new Date("2026-12-01T15:00:00Z");
+assert.equal(followUpDay(t0, new Date("2026-12-02T14:00:00Z")), 0);
+assert.equal(followUpDay(t0, new Date("2026-12-02T15:00:00Z")), 1);
+assert.equal(tierForDay(7), null);
+assert.equal(tierForDay(8)?.percent, 10);
+assert.equal(tierForDay(11)?.percent, 10);
+assert.equal(tierForDay(12)?.percent, 15);
+assert.equal(tierForDay(16), null);
+assert.equal(tierValidUntil(t0, 11).toISOString(), "2026-12-13T15:00:00.000Z");
+assert.equal(couponCode("  Nicole Andrade", "7q3k"), "SC-NICOLE-7Q3K");
+assert.equal(couponCode("Ñusta", "ab12"), "SC-NUSTA-AB12");
+for (let d = 1; d <= 15; d++) {
+  const c = followUpCopy(d, { firstName: "Nicole", answers: base, planName: "Mensual", coupon: d >= 8 ? { code: "SC-NICOLE-7Q3K", percent: 10, validUntil: "13 de diciembre" } : null, annualPresale: true });
+  assert.ok(c.subject && c.title && c.paragraphs.length && c.cta, `copy día ${d}`);
+  if (d >= 8) assert.ok(c.paragraphs.join(" ").includes("SC-NICOLE-7Q3K"), `cupón en día ${d}`);
+}
+console.log("follow-up rules OK");

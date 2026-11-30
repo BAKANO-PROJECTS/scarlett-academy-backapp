@@ -20,6 +20,15 @@ export interface ICoachingIntake extends Document {
   status: "submitted" | "checkout" | "paid";
   clientTransactionId: string | null;
   user: Types.ObjectId | null;
+  /** Seguimiento por correo (ver config/coachingFollowUp.ts). */
+  followUp: {
+    token: string;
+    lastDay: number;
+    lastSentAt: Date | null;
+    unsubscribedAt: Date | null;
+    coupons: { code: string; percent: number; validUntil: Date }[];
+  };
+  couponUsed: string | null;
   termsAcceptedAt: Date | null;
   termsVersion: string | null;
   paidAt: Date | null;
@@ -50,6 +59,14 @@ const coachingIntakeSchema = new Schema<ICoachingIntake>(
     status: { type: String, enum: ["submitted", "checkout", "paid"], default: "submitted" },
     clientTransactionId: { type: String, default: null, index: true },
     user: { type: Schema.Types.ObjectId, ref: "User", default: null },
+    followUp: {
+      token: { type: String, index: true },
+      lastDay: { type: Number, default: 0 },
+      lastSentAt: { type: Date, default: null },
+      unsubscribedAt: { type: Date, default: null },
+      coupons: [{ code: String, percent: Number, validUntil: Date, _id: false }],
+    },
+    couponUsed: { type: String, default: null },
     termsAcceptedAt: { type: Date, default: null },
     termsVersion: { type: String, default: null },
     paidAt: { type: Date, default: null },

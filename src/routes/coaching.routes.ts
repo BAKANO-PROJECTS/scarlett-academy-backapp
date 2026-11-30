@@ -6,5 +6,8 @@ const router = Router();
 router.get("/plans", coachingController.plans);
 router.post("/intakes", coachingController.submit);
 router.post("/intakes/:id/checkout", coachingController.checkout);
+router.get("/intakes/:id/retomar", coachingController.resume);
+router.get("/intakes/:id/baja", coachingController.unsubscribe);
+router.post("/intakes/:id/baja", coachingController.unsubscribe);
 
 export default router;

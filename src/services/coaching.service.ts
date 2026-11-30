@@ -1,10 +1,11 @@
+import crypto from "crypto";
 import { Types } from "mongoose";
 import { User } from "../models/User";
 import type { IPayment } from "../models/Payment";
 import { resolveFrontendUrl } from "../config/environments";
 import { sendPurchaseEvent } from "./metaPixel.service";
 import { CustomError } from "../errors/customError.error";
-import { CoachingIntake } from "../models/CoachingIntake";
+import { CoachingIntake, type ICoachingIntake } from "../models/CoachingIntake";
 import { Setting } from "../models/Setting";
 import {
   COACHING_PLANS,
@@ -166,12 +167,58 @@ export async function submitIntake(body: unknown) {
     alerts: computeAlerts(answers),
     suggestedPlan: suggestPlan(answers),
     archetype: computeArchetype(answers, basics.age),
+    followUp: { token: crypto.randomBytes(16).toString("hex"), lastDay: 0, coupons: [] },
   });
   // El arquetipo y las alertas son internos: a la clienta solo le llega el plan sugerido.
   return { intakeId: intake.id as string, suggestedPlan: intake.suggestedPlan };
 }
 
-export async function checkout(intakeId: string, planInput: unknown, acceptedTerms: unknown, origin?: string) {
+/** Cupón vigente de la clienta (el más reciente que no venció). */
+export function activeCoupon(intake: ICoachingIntake, now = new Date()) {
+  const coupons = intake.followUp?.coupons ?? [];
+  return [...coupons].reverse().find((c) => c.validUntil > now) ?? null;
+}
+
+/** Precio con cupón: no se suma a un plan que ya está en preventa. */
+async function priceWithCoupon(plan: CoachingPlanId, percent: number | null) {
+  const { plans } = await listPlans();
+  const p = plans.find((x) => x.id === plan)!;
+  if (!percent || p.isPresale) return { amount: p.price, discounted: false };
+  return { amount: Math.round(p.price * (100 - percent)) / 100, discounted: true };
+}
+
+function checkToken(intake: ICoachingIntake | null, token: unknown): ICoachingIntake {
+  if (!intake || typeof token !== "string" || !intake.followUp?.token) throw new CustomError("Enlace no válido", 404);
+  const a = Buffer.from(intake.followUp.token);
+  const b = Buffer.from(token);
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) throw new CustomError("Enlace no válido", 404);
+  return intake;
+}
+
+/** Retomar el plan desde un correo de seguimiento. */
+export async function resume(intakeId: string, token: unknown) {
+  if (!Types.ObjectId.isValid(intakeId)) throw new CustomError("Enlace no válido", 404);
+  const intake = checkToken(await CoachingIntake.findById(intakeId), token);
+  if (intake.status === "paid") throw new CustomError("Este formulario ya tiene un pago aprobado", 409);
+  const coupon = activeCoupon(intake);
+  return {
+    intakeId: String(intake._id),
+    name: intake.basics.name,
+    suggestedPlan: intake.suggestedPlan,
+    coupon: coupon ? { code: coupon.code, percent: coupon.percent, validUntil: coupon.validUntil.toISOString() } : null,
+  };
+}
+
+export async function unsubscribe(intakeId: string, token: unknown) {
+  if (!Types.ObjectId.isValid(intakeId)) throw new CustomError("Enlace no válido", 404);
+  const intake = checkToken(await CoachingIntake.findById(intakeId), token);
+  if (!intake.followUp.unsubscribedAt) {
+    intake.followUp.unsubscribedAt = new Date();
+    await intake.save();
+  }
+}
+
+export async function checkout(intakeId: string, planInput: unknown, acceptedTerms: unknown, origin?: string, couponInput?: unknown) {
   if (!Types.ObjectId.isValid(intakeId)) throw new CustomError("Formulario no encontrado", 404);
   if (!PLAN_IDS.includes(planInput as CoachingPlanId)) throw new CustomError("Plan inválido", 400);
   const plan = planInput as CoachingPlanId;
@@ -180,17 +227,25 @@ export async function checkout(intakeId: string, planInput: unknown, acceptedTer
   if (intake.status === "paid") throw new CustomError("Este formulario ya tiene un pago aprobado", 409);
   if (acceptedTerms !== true) throw new CustomError("Acepta los términos y condiciones para continuar", 400);
 
-  const prices = await getPrices();
+  let coupon: ReturnType<typeof activeCoupon> = null;
+  if (typeof couponInput === "string" && couponInput.trim()) {
+    coupon = activeCoupon(intake);
+    // Único e intransferible: tiene que ser el cupón vigente de este mismo formulario.
+    if (!coupon || coupon.code !== couponInput.trim().toUpperCase()) {
+      throw new CustomError("Este cupón venció o no corresponde a tu formulario", 400);
+    }
+  }
+  const { amount, discounted } = await priceWithCoupon(plan, coupon?.percent ?? null);
   const [name, ...rest] = intake.basics.name.split(/\s+/);
   const box = await prepareRetoPaymentBox(
     { email: intake.basics.email, name, lastName: rest.join(" ") || "-" },
     origin,
     {
       plan,
-      amount: prices[plan],
+      amount,
       accessMonths: COACHING_PLANS[plan].months,
       isPresale: false,
-      reference: `Asesoria ${COACHING_PLANS[plan].name} - Scarlett Cordova`,
+      reference: `Asesoria ${COACHING_PLANS[plan].name}${discounted ? ` -${coupon!.percent}%` : ""} - Scarlett Cordova`,
     },
   );
 
@@ -199,6 +254,7 @@ export async function checkout(intakeId: string, planInput: unknown, acceptedTer
   intake.termsAcceptedAt = new Date();
   intake.termsVersion = TERMS_VERSION;
   intake.clientTransactionId = box.clientTransactionId;
+  intake.couponUsed = discounted ? coupon!.code : null;
   intake.user = new Types.ObjectId(box.userId);
   await intake.save();
 
