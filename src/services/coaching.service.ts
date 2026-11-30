@@ -59,7 +59,7 @@ function text(value: unknown, field: string, max = 120): string {
 }
 
 function num(value: unknown, field: string, min: number, max: number): number {
-  const n = Number(value);
+  const n = Number(typeof value === "string" ? value.replace(",", ".") : value);
   if (!Number.isFinite(n) || n < min || n > max) throw new CustomError(`${field} inválido`, 400);
   return n;
 }
