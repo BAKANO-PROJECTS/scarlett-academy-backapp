@@ -23,6 +23,8 @@ export const TUNNEL_ORIGINS = [
 
 /** Orígenes de producción. */
 export const PROD_ORIGINS = [
+  "https://scarlettcordova.com",
+  "https://www.scarlettcordova.com",
   "https://metodosk.ec",
   "https://www.metodosk.ec",
 ];
