@@ -44,18 +44,18 @@ export async function sendEbookPurchaseConfirmationEmail(input: {
     to: input.to,
     subject: "Compra confirmada — Quema Grasa, Construye Músculo",
     html: `
-      <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; background: #fffaf4; color: #12110f;">
-        <div style="padding: 28px; background: #12110f; color: #ffffff; text-align: center;">
-          <p style="margin: 0 0 8px; color: #d7ff45; font-size: 12px; font-weight: 700; letter-spacing: 1.5px;">SCARLETT CORDOVA</p>
+      <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; background: #F7F1E8; color: #5E0B15;">
+        <div style="padding: 28px; background: #5E0B15; color: #ffffff; text-align: center;">
+          <p style="margin: 0 0 8px; color: #D9CAB3; font-size: 12px; font-weight: 700; letter-spacing: 1.5px;">SCARLETT CORDOVA</p>
           <h1 style="margin: 0; font-size: 30px; line-height: 1.05;">Quema Grasa,<br>Construye Músculo</h1>
         </div>
         <div style="padding: 28px;">
-          <h2 style="margin-top: 0; color: #ff4b2b;">¡Tu compra está confirmada, ${escapeHtml(input.name)}!</h2>
+          <h2 style="margin-top: 0; color: #90323D;">¡Tu compra está confirmada, ${escapeHtml(input.name)}!</h2>
           <p>PayPhone aprobó correctamente tu pago. Estos son los productos registrados en tu compra:</p>
-          <ul style="padding: 18px 18px 10px 36px; border-radius: 10px; background: #f3ede4;">${itemList}</ul>
-          <div style="margin: 22px 0; padding: 18px; border-left: 4px solid #ff4b2b; background: #ffffff;">
+          <ul style="padding: 18px 18px 10px 36px; border-radius: 10px; background: #EDE3D3;">${itemList}</ul>
+          <div style="margin: 22px 0; padding: 18px; border-left: 4px solid #90323D; background: #ffffff;">
             <p style="margin: 0 0 6px;"><strong>Total pagado:</strong> $${input.amount.toFixed(2)} USD</p>
-            <p style="margin: 0; font-size: 12px; color: #6d655e; word-break: break-all;"><strong>Referencia:</strong> ${escapeHtml(input.clientTransactionId)}</p>
+            <p style="margin: 0; font-size: 12px; color: #7A6A5D; word-break: break-all;"><strong>Referencia:</strong> ${escapeHtml(input.clientTransactionId)}</p>
           </div>
           <p>Conserva este correo. Tu compra quedará vinculada al acceso que habilitaremos en el sitio de Scarlett Cordova.</p>
           <p style="margin-top: 28px;"><strong>Con amor,<br>Scarlett</strong></p>
@@ -324,7 +324,7 @@ export async function sendCoachingIntakePaidEmail(input: {
     to: input.to,
     subject: `${input.alerts.length ? "⚠️ " : ""}Nueva asesoría ${input.plan}: ${input.name}`,
     html: `
-      <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; color: #12110f;">
+      <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; color: #5E0B15;">
         <h2 style="margin-top: 0;">${escapeHtml(input.name)} pagó la asesoría ${escapeHtml(input.plan)}</h2>
         <p><strong>WhatsApp:</strong> ${escapeHtml(input.whatsapp)}</p>
         <p><strong>Arquetipo:</strong> ${escapeHtml(input.archetype ? COACHING_ARCHETYPE_LABELS[input.archetype] || input.archetype : "Sin arquetipo claro")}</p>
@@ -355,21 +355,21 @@ export async function sendCoachingWelcomeEmail(input: {
   const portrait = `${CLD}/w_240,h_240,c_fill,g_face,q_auto,f_jpg/metodosk/sk-14`;
   const credentials = input.password
     ? `<tr><td style="padding:0 32px 8px;">
-        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#F3EDE4;border-radius:12px;">
-          <tr><td style="padding:20px 24px;font:14px/1.6 Arial,sans-serif;color:#12110F;">
-            <div style="font:700 11px Arial,sans-serif;letter-spacing:1.5px;text-transform:uppercase;color:#6D655E;margin-bottom:8px;">Tu acceso</div>
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#EDE3D3;border-radius:12px;">
+          <tr><td style="padding:20px 24px;font:14px/1.6 Arial,sans-serif;color:#5E0B15;">
+            <div style="font:700 11px Arial,sans-serif;letter-spacing:1.5px;text-transform:uppercase;color:#7A6A5D;margin-bottom:8px;">Tu acceso</div>
             <div><strong>Correo:</strong> ${escapeHtml(input.to)}</div>
             <div><strong>Contraseña:</strong> <span style="font-family:Menlo,Consolas,monospace;">${escapeHtml(input.password)}</span></div>
-            <div style="color:#6D655E;font-size:12px;margin-top:6px;">Cámbiala cuando entres por primera vez.</div>
+            <div style="color:#7A6A5D;font-size:12px;margin-top:6px;">Cámbiala cuando entres por primera vez.</div>
           </td></tr>
         </table>
       </td></tr>`
-    : `<tr><td style="padding:0 32px 8px;font:14px/1.6 Arial,sans-serif;color:#4E4943;">Entras con tu correo <strong>${escapeHtml(input.to)}</strong> y tu contraseña de siempre.</td></tr>`;
+    : `<tr><td style="padding:0 32px 8px;font:14px/1.6 Arial,sans-serif;color:#4D3B33;">Entras con tu correo <strong>${escapeHtml(input.to)}</strong> y tu contraseña de siempre.</td></tr>`;
   const step = (n: string, title: string, text: string) => `
     <tr><td style="padding:0 32px 16px;">
       <table role="presentation" cellpadding="0" cellspacing="0"><tr>
-        <td valign="top" style="width:36px;"><div style="width:28px;height:28px;border-radius:50%;background:#12110F;color:#FFFAF4;font:700 13px/28px Arial,sans-serif;text-align:center;">${n}</div></td>
-        <td style="font:14px/1.55 Arial,sans-serif;color:#4E4943;"><strong style="color:#12110F;">${title}</strong><br>${text}</td>
+        <td valign="top" style="width:36px;"><div style="width:28px;height:28px;border-radius:50%;background:#5E0B15;color:#F7F1E8;font:700 13px/28px Arial,sans-serif;text-align:center;">${n}</div></td>
+        <td style="font:14px/1.55 Arial,sans-serif;color:#4D3B33;"><strong style="color:#5E0B15;">${title}</strong><br>${text}</td>
       </tr></table>
     </td></tr>`;
 
@@ -377,32 +377,32 @@ export async function sendCoachingWelcomeEmail(input: {
     from: getSender(),
     to: input.to,
     subject: `${firstName ? `${firstName}, ` : ""}tu asesoría con Scarlett está activa`,
-    html: `<!doctype html><html lang="es"><body style="margin:0;padding:0;background:#F3EDE4;">
+    html: `<!doctype html><html lang="es"><body style="margin:0;padding:0;background:#EDE3D3;">
   <div style="display:none;max-height:0;overflow:hidden;">Tu asesoría ${escapeHtml(input.plan)} está activa. Esto es lo que sigue.</div>
-  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#F3EDE4;"><tr><td align="center" style="padding:24px 12px;">
-    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;background:#FFFAF4;border-radius:16px;overflow:hidden;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#EDE3D3;"><tr><td align="center" style="padding:24px 12px;">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;background:#F7F1E8;border-radius:16px;overflow:hidden;">
       <tr><td><img src="${hero}" width="600" alt="Scarlett Córdova" style="display:block;width:100%;height:auto;border:0;"></td></tr>
       <tr><td style="padding:32px 32px 8px;">
-        <div style="font:700 11px Arial,sans-serif;letter-spacing:1.5px;text-transform:uppercase;color:#FF4B2B;">Asesoría ${escapeHtml(input.plan)}</div>
-        <h1 style="margin:10px 0 0;font:400 34px/1.1 Georgia,'Times New Roman',serif;color:#12110F;">¡Bienvenida${firstName ? `, ${firstName}` : ""}!</h1>
-        <p style="margin:14px 0 0;font:15px/1.6 Arial,sans-serif;color:#4E4943;">Tu pago está confirmado y tu asesoría está activa hasta el <strong style="color:#12110F;">${until}</strong>.</p>
+        <div style="font:700 11px Arial,sans-serif;letter-spacing:1.5px;text-transform:uppercase;color:#90323D;">Asesoría ${escapeHtml(input.plan)}</div>
+        <h1 style="margin:10px 0 0;font:400 34px/1.1 Georgia,'Times New Roman',serif;color:#5E0B15;">¡Bienvenida${firstName ? `, ${firstName}` : ""}!</h1>
+        <p style="margin:14px 0 0;font:15px/1.6 Arial,sans-serif;color:#4D3B33;">Tu pago está confirmado y tu asesoría está activa hasta el <strong style="color:#5E0B15;">${until}</strong>.</p>
       </td></tr>
-      <tr><td style="padding:24px 32px 8px;font:700 11px Arial,sans-serif;letter-spacing:1.5px;text-transform:uppercase;color:#6D655E;">Lo que sigue</td></tr>
+      <tr><td style="padding:24px 32px 8px;font:700 11px Arial,sans-serif;letter-spacing:1.5px;text-transform:uppercase;color:#7A6A5D;">Lo que sigue</td></tr>
       ${step("1", "Scarlett revisa tu formulario", "Lee tus respuestas antes de armar tu plan.")}
       ${step("2", "Tu Fase 1 aparece en tu cuenta", "Cuatro semanas pensadas para ti, en casa o en el gimnasio, en «Mi asesoría».")}
       ${step("3", "Te avisamos cuando esté lista", "Por WhatsApp y por correo, solo para avisarte.")}
       ${credentials}
       <tr><td style="padding:16px 32px 32px;">
-        <a href="${escapeHtml(input.loginUrl)}" style="display:inline-block;background:#12110F;color:#FFFAF4;font:700 15px Arial,sans-serif;text-decoration:none;padding:16px 28px;border-radius:999px;">Entrar a mi cuenta</a>
+        <a href="${escapeHtml(input.loginUrl)}" style="display:inline-block;background:#5E0B15;color:#F7F1E8;font:700 15px Arial,sans-serif;text-decoration:none;padding:16px 28px;border-radius:999px;">Entrar a mi cuenta</a>
       </td></tr>
       <tr><td style="padding:0 32px 32px;">
-        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#12110F;border-radius:12px;"><tr>
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#5E0B15;border-radius:12px;"><tr>
           <td style="padding:20px;width:72px;" valign="middle"><img src="${portrait}" width="64" height="64" alt="" style="display:block;border-radius:50%;border:0;"></td>
-          <td style="padding:20px 20px 20px 0;font:14px/1.5 Arial,sans-serif;color:#FFFAF4;" valign="middle"><strong>Con amor, Scarlett</strong><br><span style="color:#D7FF45;">@scarlettcordova9</span></td>
+          <td style="padding:20px 20px 20px 0;font:14px/1.5 Arial,sans-serif;color:#F7F1E8;" valign="middle"><strong>Con amor, Scarlett</strong><br><span style="color:#D9CAB3;">@scarlettcordova9</span></td>
         </tr></table>
       </td></tr>
     </table>
-    <p style="margin:16px 0 0;font:12px/1.5 Arial,sans-serif;color:#6D655E;">¿Dudas? Responde a este correo o escríbenos a team@scarlettcordova.com</p>
+    <p style="margin:16px 0 0;font:12px/1.5 Arial,sans-serif;color:#7A6A5D;">¿Dudas? Responde a este correo o escríbenos a team@scarlettcordova.com</p>
   </td></tr></table>
 </body></html>`,
   });
@@ -422,7 +422,7 @@ export async function sendCoachingFollowUpEmail(input: {
   const portrait = `${CLD}/w_240,h_240,c_fill,g_face,q_auto,f_jpg/metodosk/sk-14`;
   // Los párrafos traen <strong> propios (cupón); el resto del texto viene de plantillas fijas.
   const body = input.copy.paragraphs.filter(Boolean)
-    .map((p) => `<p style="margin:0 0 14px;font:15px/1.6 Arial,sans-serif;color:#4E4943;">${p}</p>`).join("");
+    .map((p) => `<p style="margin:0 0 14px;font:15px/1.6 Arial,sans-serif;color:#4D3B33;">${p}</p>`).join("");
 
   const { error } = await getResend().emails.send({
     from: getSender(),
@@ -432,25 +432,25 @@ export async function sendCoachingFollowUpEmail(input: {
       "List-Unsubscribe": `<${input.unsubscribeUrl}>`,
       "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
     },
-    html: `<!doctype html><html lang="es"><body style="margin:0;padding:0;background:#F3EDE4;">
-  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#F3EDE4;"><tr><td align="center" style="padding:24px 12px;">
-    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;background:#FFFAF4;border-radius:16px;overflow:hidden;">
+    html: `<!doctype html><html lang="es"><body style="margin:0;padding:0;background:#EDE3D3;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#EDE3D3;"><tr><td align="center" style="padding:24px 12px;">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;background:#F7F1E8;border-radius:16px;overflow:hidden;">
       <tr><td><img src="${hero}" width="600" alt="Scarlett Córdova" style="display:block;width:100%;height:auto;border:0;"></td></tr>
       <tr><td style="padding:32px 32px 8px;">
-        <h1 style="margin:0 0 16px;font:900 30px/1.1 Arial,sans-serif;text-transform:uppercase;letter-spacing:-0.5px;color:#12110F;">${escapeHtml(input.copy.title)}</h1>
+        <h1 style="margin:0 0 16px;font:900 30px/1.1 Arial,sans-serif;text-transform:uppercase;letter-spacing:-0.5px;color:#5E0B15;">${escapeHtml(input.copy.title)}</h1>
         ${body}
       </td></tr>
       <tr><td style="padding:8px 32px 32px;">
-        <a href="${escapeHtml(input.ctaUrl)}" style="display:inline-block;background:#FF4B2B;color:#ffffff;font:800 15px Arial,sans-serif;text-transform:uppercase;letter-spacing:0.5px;text-decoration:none;padding:16px 28px;border-radius:999px;">${escapeHtml(input.copy.cta)}</a>
+        <a href="${escapeHtml(input.ctaUrl)}" style="display:inline-block;background:#90323D;color:#ffffff;font:800 15px Arial,sans-serif;text-transform:uppercase;letter-spacing:0.5px;text-decoration:none;padding:16px 28px;border-radius:999px;">${escapeHtml(input.copy.cta)}</a>
       </td></tr>
       <tr><td style="padding:0 32px 32px;">
-        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#12110F;border-radius:12px;"><tr>
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#5E0B15;border-radius:12px;"><tr>
           <td style="padding:16px;width:64px;" valign="middle"><img src="${portrait}" width="56" height="56" alt="" style="display:block;border-radius:50%;border:0;"></td>
-          <td style="padding:16px 16px 16px 0;font:14px/1.5 Arial,sans-serif;color:#FFFAF4;" valign="middle"><strong>Scarlett Córdova</strong><br><span style="color:#D7FF45;">@scarlettcordova9</span></td>
+          <td style="padding:16px 16px 16px 0;font:14px/1.5 Arial,sans-serif;color:#F7F1E8;" valign="middle"><strong>Scarlett Córdova</strong><br><span style="color:#D9CAB3;">@scarlettcordova9</span></td>
         </tr></table>
       </td></tr>
     </table>
-    <p style="margin:16px 0 0;font:12px/1.6 Arial,sans-serif;color:#6D655E;">Recibes este correo porque llenaste el formulario de asesorías en scarlettcordova.com.<br><a href="${escapeHtml(input.unsubscribeUrl)}" style="color:#6D655E;">No quiero recibir más correos</a></p>
+    <p style="margin:16px 0 0;font:12px/1.6 Arial,sans-serif;color:#7A6A5D;">Recibes este correo porque llenaste el formulario de asesorías en scarlettcordova.com.<br><a href="${escapeHtml(input.unsubscribeUrl)}" style="color:#7A6A5D;">No quiero recibir más correos</a></p>
   </td></tr></table>
 </body></html>`,
   });
