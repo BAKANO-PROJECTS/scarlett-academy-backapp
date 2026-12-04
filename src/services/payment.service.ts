@@ -17,6 +17,7 @@ import {
 import { ACCESS_MONTHS, PAYMENT_REFERENCE, currentPricing } from "../config/pricing";
 import type { PaymentPlan } from "../models/Payment";
 import { grantCoachingAccess } from "./coaching.service";
+import { cancelForUser, createFromConfirmation } from "./subscription.service";
 
 /** Lo que se cobra. Por defecto, el reto con el precio vigente. */
 interface Offer {
@@ -49,7 +50,7 @@ export type PayphoneEnvironment = AppEnvironment;
  * prod -> PAYPHONE_TOKEN / PAYPHONE_STORE_ID
  * test -> PAYPHONE_TEST_TOKEN / PAYPHONE_TEST_STORE_ID (fallback a las de prod)
  */
-function getPayphoneCredentials(environment: PayphoneEnvironment) {
+export function getPayphoneCredentials(environment: PayphoneEnvironment) {
   const token =
     environment === "test"
       ? process.env.PAYPHONE_TEST_TOKEN || process.env.PAYPHONE_TOKEN
@@ -245,7 +246,7 @@ export async function prepareRetoPaymentBox(
   };
 }
 
-export async function confirmPayment(id: string, clientTxId: string) {
+export async function confirmPayment(id: string, clientTxId: string, cardToken?: string) {
   try {
     const environment: PayphoneEnvironment = clientTxId.startsWith("test-")
       ? "test"
@@ -293,11 +294,20 @@ export async function confirmPayment(id: string, clientTxId: string) {
 
     // Asesorías: no cambian la contraseña de una cuenta existente (ver coaching.service).
     if (payment.plan !== "reto") {
+      const granted = await grantCoachingAccess(payment, alreadyApproved);
+      if (!alreadyApproved) {
+        // Con tokenización habilitada Payphone devuelve el ctoken: deja lista la renovación.
+        const confirmation = data as Record<string, unknown>;
+        const token = cardToken || (confirmation.cardToken as string | undefined);
+        await createFromConfirmation(payment, confirmation, token, granted.accessUntil ?? null).catch((err) =>
+          console.error("[Subscription] No se pudo guardar la renovación:", err),
+        );
+      }
       return {
         status,
         transactionId: data.transactionId,
         data,
-        ...(await grantCoachingAccess(payment, alreadyApproved)),
+        ...granted,
       };
     }
 
@@ -411,6 +421,8 @@ export async function cancelSubscription(userId: string) {
 
   user.subscriptionStatus = "canceled";
   await user.save();
+  // Sin renovación: se borra la tarjeta guardada.
+  await cancelForUser(userId);
 
   return { email: user.email, subscriptionStatus: user.subscriptionStatus };
 }

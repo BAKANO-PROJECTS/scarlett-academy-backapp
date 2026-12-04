@@ -6,6 +6,13 @@ import * as coachingService from "../services/coaching.service";
 import { runDailyFollowUp } from "../services/coachingFollowUp.service";
 
 /** Igual que en payment.controller: el Origin real decide las credenciales de Payphone. */
+/** IP real detrás del proxy de Vercel: se guarda como evidencia del consentimiento. */
+function clientIp(req: Request): string | undefined {
+  const forwarded = req.headers["x-forwarded-for"];
+  const first = (Array.isArray(forwarded) ? forwarded[0] : forwarded)?.split(",")[0]?.trim();
+  return first || req.socket.remoteAddress || undefined;
+}
+
 function requestOrigin(req: Request): string | undefined {
   const header = req.headers.origin || req.headers.referer;
   return typeof header === "string" && header.trim() ? header.trim() : undefined;
@@ -31,7 +38,7 @@ export async function submit(req: Request, res: Response, next: NextFunction) {
 
 export async function checkout(req: Request, res: Response, next: NextFunction) {
   try {
-    const result = await coachingService.checkout(String(req.params.id), req.body?.plan, req.body?.acceptedTerms, requestOrigin(req), req.body?.coupon);
+    const result = await coachingService.checkout(String(req.params.id), req.body?.plan, req.body?.acceptedTerms, requestOrigin(req), req.body?.coupon, req.body?.acceptedRecurring, clientIp(req));
     successResponse(res, result, "Coaching payment box prepared");
   } catch (error) {
     next(error);

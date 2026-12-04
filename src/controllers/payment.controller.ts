@@ -4,6 +4,7 @@ import { CustomError } from "../errors/customError.error";
 import { successResponse } from "../helpers/response.helper";
 import * as paymentService from "../services/payment.service";
 import * as ebookPaymentService from "../services/ebookPayment.service";
+import * as subscriptionService from "../services/subscription.service";
 
 /**
  * El Origin real de la petición manda sobre lo que envíe el cliente en el body.
@@ -62,13 +63,14 @@ export async function prepareBox(
 
 export async function confirm(req: Request, res: Response, next: NextFunction) {
   try {
-    const { id, clientTransactionId } = req.query;
+    const { id, clientTransactionId, ctoken } = req.query;
     if (!id || !clientTransactionId) {
       throw new CustomError("Incomplete parameters", 400);
     }
     const result = await paymentService.confirmPayment(
       id as string,
       clientTransactionId as string,
+      typeof ctoken === "string" && ctoken ? ctoken : undefined,
     );
     const message =
       result.status === "approved"
@@ -179,6 +181,32 @@ export async function cancelSubscription(
     if (!req.user) throw new CustomError("Unauthorized", 401);
     const result = await paymentService.cancelSubscription(req.user.userId);
     successResponse(res, result, "Subscription canceled successfully");
+  } catch (error) {
+    next(error);
+  }
+}
+
+/** Renovación automática vigente de la clienta (null si no tiene). */
+export async function mySubscription(req: AuthRequest, res: Response, next: NextFunction) {
+  try {
+    if (!req.user) throw new CustomError("Unauthorized", 401);
+    successResponse(res, await subscriptionService.mineForUser(req.user.userId), "My subscription");
+  } catch (error) {
+    next(error);
+  }
+}
+
+/** Vercel Cron diario: avisos previos y cobros de renovación con cardToken. */
+export async function renewalsCron(req: Request, res: Response, next: NextFunction) {
+  try {
+    const secret = process.env.CRON_SECRET;
+    if (!secret || req.headers.authorization !== `Bearer ${secret}`) {
+      res.status(401).json({ message: "Unauthorized" });
+      return;
+    }
+    const summary = await subscriptionService.runRenewals();
+    console.log("[cron] renovaciones:", JSON.stringify(summary));
+    successResponse(res, summary, "Renewals done");
   } catch (error) {
     next(error);
   }

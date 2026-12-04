@@ -16,6 +16,10 @@
     {
       "path": "/api/cron/coaching-follow-up",
       "schedule": "0 14 * * *"
+    },
+    {
+      "path": "/api/cron/subscriptions",
+      "schedule": "0 13 * * *"
     }
   ]
 }

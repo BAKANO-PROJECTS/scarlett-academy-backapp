@@ -31,6 +31,9 @@ export interface ICoachingIntake extends Document {
   couponUsed: string | null;
   termsAcceptedAt: Date | null;
   termsVersion: string | null;
+  /** Aceptó la renovación automática con tarjeta guardada (casilla aparte, sin marcar por defecto). */
+  recurringConsentAt: Date | null;
+  recurringConsentIp: string | null;
   paidAt: Date | null;
   reviewedAt: Date | null;
   createdAt: Date;
@@ -69,6 +72,8 @@ const coachingIntakeSchema = new Schema<ICoachingIntake>(
     couponUsed: { type: String, default: null },
     termsAcceptedAt: { type: Date, default: null },
     termsVersion: { type: String, default: null },
+    recurringConsentAt: { type: Date, default: null },
+    recurringConsentIp: { type: String, default: null },
     paidAt: { type: Date, default: null },
     reviewedAt: { type: Date, default: null },
   },

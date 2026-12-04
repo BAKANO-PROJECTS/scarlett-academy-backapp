@@ -8,6 +8,7 @@ import pixelRouter from "./pixel.routes";
 import coachingRouter from "./coaching.routes";
 import trainingRouter from "./training.routes";
 import * as coachingController from "../controllers/coaching.controller";
+import * as paymentController from "../controllers/payment.controller";
 
 function routerApi(app: Application) {
   const router = express.Router();
@@ -22,6 +23,7 @@ function routerApi(app: Application) {
   router.use("/coaching", coachingRouter);
   router.use("/training", trainingRouter);
   router.get("/cron/coaching-follow-up", coachingController.followUpCron);
+  router.get("/cron/subscriptions", paymentController.renewalsCron);
 }
 
 export default routerApi;

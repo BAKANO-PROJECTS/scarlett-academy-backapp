@@ -226,7 +226,7 @@ export async function unsubscribe(intakeId: string, token: unknown) {
   }
 }
 
-export async function checkout(intakeId: string, planInput: unknown, acceptedTerms: unknown, origin?: string, couponInput?: unknown) {
+export async function checkout(intakeId: string, planInput: unknown, acceptedTerms: unknown, origin?: string, couponInput?: unknown, acceptedRecurring?: unknown, ip?: string) {
   if (!Types.ObjectId.isValid(intakeId)) throw new CustomError("Formulario no encontrado", 404);
   if (!PLAN_IDS.includes(planInput as CoachingPlanId)) throw new CustomError("Plan inválido", 400);
   const plan = planInput as CoachingPlanId;
@@ -234,6 +234,8 @@ export async function checkout(intakeId: string, planInput: unknown, acceptedTer
   if (!intake) throw new CustomError("Formulario no encontrado", 404);
   if (intake.status === "paid") throw new CustomError("Este formulario ya tiene un pago aprobado", 409);
   if (acceptedTerms !== true) throw new CustomError("Acepta los términos y condiciones para continuar", 400);
+  // Consentimiento explícito y aparte para guardar la tarjeta y renovar (lo exige Payphone).
+  if (acceptedRecurring !== true) throw new CustomError("Autoriza la renovación automática para continuar", 400);
 
   let coupon: ReturnType<typeof activeCoupon> = null;
   if (typeof couponInput === "string" && couponInput.trim()) {
@@ -265,6 +267,8 @@ export async function checkout(intakeId: string, planInput: unknown, acceptedTer
   intake.status = "checkout";
   intake.termsAcceptedAt = new Date();
   intake.termsVersion = TERMS_VERSION;
+  intake.recurringConsentAt = new Date();
+  intake.recurringConsentIp = ip ?? null;
   intake.clientTransactionId = box.clientTransactionId;
   intake.couponUsed = discounted ? coupon!.code : null;
   intake.user = new Types.ObjectId(box.userId);

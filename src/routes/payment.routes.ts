@@ -22,5 +22,6 @@ router.post(
 router.post("/resend-welcome-public", paymentController.resendWelcomePublic);
 router.post("/cancel-pending", authMiddleware, paymentController.cancelPending);
 router.post("/cancel-subscription", authMiddleware, paymentController.cancelSubscription);
+router.get("/subscription", authMiddleware, paymentController.mySubscription);
 
 export default router;
