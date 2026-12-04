@@ -12,9 +12,9 @@ export const COACHING_PLANS: Record<CoachingPlanId, { name: string; months: numb
   annual: { name: "Anual VIP", months: 12, defaultPrice: 397 },
 };
 
-/** Preventa por defecto: anual a $297 hasta el 15 de enero. Editable desde el admin. */
+/** Preventa por defecto: anual a $297 hasta el 11 de enero. Editable desde el admin. */
 export const DEFAULT_PRESALE = {
-  deadline: "2027-01-15T23:59:59-05:00",
+  deadline: "2027-01-11T23:59:59-05:00",
   prices: { annual: 297 } as Partial<Record<CoachingPlanId, number>>,
   /** Mientras dure la preventa, solo se venden los planes que están en preventa. */
   onlyPresale: true,

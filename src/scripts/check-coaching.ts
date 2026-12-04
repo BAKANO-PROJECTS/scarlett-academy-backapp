@@ -48,7 +48,7 @@ console.log("follow-up rules OK");
 
 // Modo solo preventa: sin cupón desde el día 7.
 for (let d = 7; d <= 15; d++) {
-  const c = followUpCopy(d, { firstName: "Nicole", answers: base, planName: "Mensual", coupon: null, annualPresale: true, presaleOnly: { price: 297, regular: 397, until: "15 de enero" } });
+  const c = followUpCopy(d, { firstName: "Nicole", answers: base, planName: "Mensual", coupon: null, annualPresale: true, presaleOnly: { price: 297, regular: 397, until: "11 de enero" } });
   assert.ok(c.paragraphs.join(" ").includes("$297") && !c.paragraphs.join(" ").includes("SC-"), `preventa día ${d}`);
 }
 console.log("presale-only copy OK");
