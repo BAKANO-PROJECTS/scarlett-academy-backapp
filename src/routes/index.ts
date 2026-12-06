@@ -7,6 +7,7 @@ import launchReminderRouter from "./launchReminder.routes";
 import pixelRouter from "./pixel.routes";
 import coachingRouter from "./coaching.routes";
 import trainingRouter from "./training.routes";
+import mediaKitRouter from "./mediaKit.routes";
 import * as coachingController from "../controllers/coaching.controller";
 import * as paymentController from "../controllers/payment.controller";
 
@@ -22,6 +23,7 @@ function routerApi(app: Application) {
   router.use("/pixel", pixelRouter);
   router.use("/coaching", coachingRouter);
   router.use("/training", trainingRouter);
+  router.use("/media-kit", mediaKitRouter);
   router.get("/cron/coaching-follow-up", coachingController.followUpCron);
   router.get("/cron/subscriptions", paymentController.renewalsCron);
 }
