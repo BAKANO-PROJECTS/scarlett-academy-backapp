@@ -11,6 +11,8 @@ import { FEATURED_REELS, IG_API, IG_USER_ID, MEDIA_KIT_CACHE_MS } from "../confi
 
 const CACHE_KEY = "instagram-media-kit";
 const IDS_KEY = "instagram-featured-ids";
+const INTENT_KEY = "instagram-purchase-intent";
+const INTENT_CACHE_MS = 6 * 60 * 60 * 1000;
 
 type Breakdown = { key: string; value: number }[];
 
@@ -24,7 +26,28 @@ export interface MediaKitData {
   audience: { gender: Breakdown; age: Breakdown; country: Breakdown; city: Breakdown } | null;
   recent: { id: string; type: string; permalink: string; image: string; likes: number; comments: number; timestamp: string }[];
   featured: Record<string, { likes: number | null; comments: number | null; views: number | null; reach: number | null; saves: number | null; shares: number | null }>;
+  purchaseIntent?: PurchaseIntent | null;
 }
+
+/** Comentarios de sus reels con marcas que muestran intención de compra: preguntan dónde comprar, el precio, o cuentan que ya compraron. */
+export interface PurchaseIntent {
+  analyzed: number;
+  intent: number;
+  pct: number;
+  byReel: Record<string, number>;
+  examples: string[];
+}
+
+// Sin tildes y en minúsculas. Preguntas de compra, precio, código o "ya lo compré".
+const INTENT_RE = new RegExp([
+  "donde (lo |la |los |las )?(compro|consigo|venden|encuentro|puedo comprar|lo puedo conseguir|se compra|se consigue)",
+  "en que (tienda|farmacia|supermercado|local)", "precio", "cuanto (cuesta|vale|sale|esta)", "\\blink\\b", "enlace",
+  "(lo|la|los|las) quiero", "me (lo|la|los|las) (compro|llevo|pido)", "(ya )?(lo|la|los|las) (compre|pedi|tengo)", "ya (lo |la )?compre",
+  "(lo|la|los|las) voy a (comprar|probar|pedir)", "voy a (comprar|probar)", "quiero (probar|comprar|uno|una|el|la)", "necesito (eso|uno|una|esto)",
+  "codigo", "cupon", "descuento", "hacen envios", "envian a", "delivery", "a domicilio", "corriendo a comprar", "a comprar",
+].join("|"));
+const norm = (t: string) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+export const isPurchaseIntent = (text: string) => INTENT_RE.test(norm(text));
 
 interface IgMedia {
   id: string;
@@ -130,6 +153,7 @@ async function fetchLive(token: string): Promise<MediaKitData | null> {
     return [code, { likes: basic?.like_count ?? null, comments: basic?.comments_count ?? null, views: v("views"), reach: v("reach"), saves: v("saved"), shares: v("shares") }] as const;
   }));
 
+  const intentData = await purchaseIntent(token, ids, profile.username);
   const acc = account ? totals(account) : {};
   const audience = gender || age || country || city
     ? { gender: gender ? breakdown(gender) : [], age: age ? breakdown(age) : [], country: country ? breakdown(country) : [], city: city ? breakdown(city).slice(0, 8) : [] }
@@ -149,7 +173,46 @@ async function fetchLive(token: string): Promise<MediaKitData | null> {
       likes: m.like_count ?? 0, comments: m.comments_count ?? 0, timestamp: m.timestamp,
     })).filter((m) => m.image),
     featured: Object.fromEntries(featuredEntries),
+    purchaseIntent: intentData,
   };
+}
+
+/** Lee hasta 300 comentarios por reel destacado (sin usuarios) y cuenta los de intención de compra. Caché de 6 h. */
+async function purchaseIntent(token: string, ids: Record<string, string>, own: string): Promise<PurchaseIntent | null> {
+  const cached = await getSetting<PurchaseIntent>(INTENT_KEY);
+  if (cached && Date.now() - cached.updatedAt.getTime() < INTENT_CACHE_MS) return cached.value;
+  const codes = FEATURED_REELS.filter((c) => ids[c]);
+  const perReel = await Promise.all(codes.map(async (code) => {
+    const texts: string[] = [];
+    let page = await settle(ig(`/${ids[code]}/comments`, token, { fields: "text,username", limit: 100 }));
+    if (!page) return null;
+    for (let n = 0; page && n < 3; n++) {
+      for (const c of (page.data ?? []) as { text?: string; username?: string }[]) if (c.text && c.username !== own) texts.push(c.text);
+      page = page.paging?.next ? await settle(axios.get(page.paging.next, { timeout: 12000 }).then((r) => r.data)) : null;
+    }
+    return [code, texts] as const;
+  }));
+  let analyzed = 0, intent = 0;
+  const failed = perReel.filter((x) => !x).length;
+  const byReel: Record<string, number> = {};
+  const examples: string[] = [];
+  for (const r of perReel) {
+    if (!r) continue;
+    const [code, texts] = r;
+    analyzed += texts.length;
+    const hits = texts.filter(isPurchaseIntent);
+    intent += hits.length;
+    byReel[code] = hits.length;
+    for (const h of hits) {
+      const t = h.replace(/@\S+/g, "").replace(/\s+/g, " ").trim();
+      if (examples.length < 6 && t.length >= 8 && t.length <= 70) examples.push(t);
+    }
+  }
+  // Sin permiso para leer comentarios fallan todos: no se inventa el dato
+  if (!analyzed || failed === codes.length) return cached?.value ?? null;
+  const out = { analyzed, intent, pct: Math.round((intent / analyzed) * 1000) / 10, byReel, examples };
+  await saveSetting(INTENT_KEY, out);
+  return out;
 }
 
 /** Datos del media kit con caché de MEDIA_KIT_CACHE_MS. Si Instagram falla, devuelve lo último que funcionó; sin token, null. */
