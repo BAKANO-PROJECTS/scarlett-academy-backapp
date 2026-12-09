@@ -68,10 +68,15 @@ export async function createFromConfirmation(
   // Una sola suscripción viva por clienta: la nueva tarjeta reemplaza a la anterior.
   await cancelForUser(String(payment.user));
 
+  // En la prueba gratis se cobró $1 de verificación: la renovación cobra el
+  // precio que aceptó, y el correo de bienvenida ya le dijo la fecha y el monto.
+  const trial = payment.isTrial && Boolean(payment.trialPriceCents);
   return Subscription.create({
     user: payment.user,
     plan,
-    amountCents: Math.round(payment.amount * 100),
+    amountCents: trial ? payment.trialPriceCents! : Math.round(payment.amount * 100),
+    isTrial: trial,
+    reminderSentFor: trial ? accessUntil : null,
     intervalMonths: COACHING_PLANS[plan].months,
     environment,
     cardToken,
@@ -158,6 +163,7 @@ export async function mineForUser(userId: string) {
     plan: COACHING_PLANS[sub.plan].name,
     amount: sub.amountCents / 100,
     intervalMonths: sub.intervalMonths,
+    trialEndsAt: sub.isTrial ? sub.nextChargeAt : null,
     status: sub.status,
     nextChargeAt: sub.nextChargeAt,
     card: cardLabel(sub),
