@@ -110,6 +110,7 @@ export async function chargeOne(sub: ISubscription, now: Date): Promise<ChargeRe
     }
     sub.nextChargeAt = addMonths(sub.nextChargeAt, sub.intervalMonths);
     sub.lastFailure = null;
+    sub.isTrial = false;
     sub.chargingAt = null;
     await sub.save();
     if (user && accessUntil) {
