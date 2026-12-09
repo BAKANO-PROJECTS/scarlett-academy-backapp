@@ -1,2 +1,5 @@
 packages:
   - '.'
+
+# pnpm 11 solo lee de .npmrc la autenticación y el registro; el resto va aquí.
+nodeLinker: hoisted
