@@ -12,6 +12,7 @@ import {
   type CoachingPlanId,
 } from "../config/coaching";
 import { prepareRetoPaymentBox } from "./payment/prepare";
+import { TRIAL_DAYS, TRIAL_VERIFY_AMOUNT } from "../config/trial";
 import { plansForIntakes } from "./trainingPlan.service";
 import { PLAN_IDS, listPlans } from "./coaching/pricing";
 import { parseAnswers, parseBasics } from "./coaching/intakeForm";
@@ -82,7 +83,7 @@ export async function unsubscribe(intakeId: string, token: unknown) {
   }
 }
 
-export async function checkout(intakeId: string, planInput: unknown, acceptedTerms: unknown, origin?: string, couponInput?: unknown, acceptedRecurring?: unknown, ip?: string) {
+export async function checkout(intakeId: string, planInput: unknown, acceptedTerms: unknown, origin?: string, couponInput?: unknown, acceptedRecurring?: unknown, ip?: string, trial = false) {
   if (!Types.ObjectId.isValid(intakeId)) throw new CustomError("Formulario no encontrado", 404);
   if (!PLAN_IDS.includes(planInput as CoachingPlanId)) throw new CustomError("Plan inválido", 400);
   const plan = planInput as CoachingPlanId;
@@ -106,17 +107,34 @@ export async function checkout(intakeId: string, planInput: unknown, acceptedTer
     throw new CustomError("Por ahora solo está disponible la preventa del Anual VIP", 400);
   }
   const { amount, discounted } = await priceWithCoupon(plan, coupon?.percent ?? null);
+  if (trial) {
+    // Una prueba por persona: el correo es lo que la identifica.
+    const existing = await User.findOne({ email: intake.basics.email.toLowerCase().trim() }).select("trialUsedAt");
+    if (existing?.trialUsedAt) {
+      throw new CustomError("Ya usaste tu prueba gratis con este correo. Puedes empezar tu plan directamente.", 400);
+    }
+  }
   const [name, ...rest] = intake.basics.name.split(/\s+/);
+  const planRef = `Asesoria ${COACHING_PLANS[plan].name}${discounted ? ` -${coupon!.percent}%` : ""}`;
   const box = await prepareRetoPaymentBox(
     { email: intake.basics.email, name, lastName: rest.join(" ") || "-" },
     origin,
-    {
-      plan,
-      amount,
-      accessMonths: COACHING_PLANS[plan].months,
-      isPresale: false,
-      reference: `Asesoria ${COACHING_PLANS[plan].name}${discounted ? ` -${coupon!.percent}%` : ""} - Scarlett Cordova`,
-    },
+    trial
+      ? {
+          plan,
+          amount: TRIAL_VERIFY_AMOUNT,
+          accessMonths: 0,
+          isPresale: false,
+          reference: `Verificacion de tarjeta (se anula hoy) - prueba ${TRIAL_DAYS} dias ${planRef}`,
+          trialPriceCents: Math.round(amount * 100),
+        }
+      : {
+          plan,
+          amount,
+          accessMonths: COACHING_PLANS[plan].months,
+          isPresale: false,
+          reference: `${planRef} - Scarlett Cordova`,
+        },
   );
 
   intake.chosenPlan = plan;
