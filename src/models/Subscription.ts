@@ -29,6 +29,8 @@ export interface ISubscription extends Document {
   /** Marca de que una corrida está cobrando: evita dos cobros del mismo período. */
   chargingAt: Date | null;
   lastFailure: string | null;
+  /** En prueba gratis hasta el primer cobro aprobado. */
+  isTrial: boolean;
   canceledAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
@@ -57,6 +59,7 @@ const subscriptionSchema = new Schema<ISubscription>(
     reminderSentFor: { type: Date, default: null },
     chargingAt: { type: Date, default: null },
     lastFailure: { type: String, default: null },
+    isTrial: { type: Boolean, default: false },
     canceledAt: { type: Date, default: null },
   },
   { timestamps: true },
