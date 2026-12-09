@@ -1,0 +1,198 @@
+import axios, { AxiosError } from "axios";
+import crypto from "crypto";
+import { Payment } from "../../models/Payment";
+import { User } from "../../models/User";
+import { CustomError } from "../../errors/customError.error";
+import { hashPassword } from "../../helpers/password.helper";
+import { resolveEnvironment, resolveFrontendUrl } from "../../config/environments";
+import { PAYMENT_REFERENCE, currentPricing } from "../../config/pricing";
+import type { PaymentPlan } from "../../models/Payment";
+import {
+  PAYPHONE_BASE_URL,
+  PayphoneEnvironment,
+  getAuthHeaders,
+  getPayphoneCredentials,
+} from "./payphone";
+
+/** Lo que se cobra. Por defecto, el reto con el precio vigente. */
+interface Offer {
+  plan: PaymentPlan;
+  amount: number;
+  accessMonths: number;
+  isPresale: boolean;
+  reference: string;
+}
+
+function retoOffer(): Offer {
+  const pricing = currentPricing();
+  return {
+    plan: "reto",
+    amount: pricing.amount,
+    accessMonths: pricing.accessMonths,
+    isPresale: pricing.isPresale,
+    reference: PAYMENT_REFERENCE,
+  };
+}
+
+export function generatePassword() {
+  return crypto.randomBytes(8).toString("hex");
+}
+
+async function findOrCreateGuestUser(input: {
+  email: string;
+  name: string;
+  lastName: string;
+}) {
+  const normalizedEmail = input.email.toLowerCase().trim();
+  let user = await User.findOne({ email: normalizedEmail });
+
+  if (user) {
+    return { user, isNew: false, plainPassword: null };
+  }
+
+  const plainPassword = generatePassword();
+  user = await User.create({
+    name: input.name.trim(),
+    lastName: input.lastName.trim(),
+    email: normalizedEmail,
+    password: await hashPassword(plainPassword),
+    isVerified: true,
+    verificationToken: null,
+    verificationTokenExpires: null,
+    subscriptionStatus: "none",
+    accessUntil: null,
+  });
+
+  return { user, isNew: true, plainPassword };
+}
+
+/**
+ * Crea el registro de pago pendiente. El monto lo decide el servidor
+ * según la ventana de preventa: nunca se acepta un precio del cliente.
+ */
+async function preparePaymentRecord(
+  guestData: { email: string; name: string; lastName: string },
+  environment: PayphoneEnvironment,
+  offer: Offer = retoOffer(),
+) {
+
+  const { user, isNew, plainPassword } = await findOrCreateGuestUser(guestData);
+  const userId = user._id.toString();
+
+  const amountCents = Math.round(offer.amount * 100);
+  // Payphone limita clientTransactionId a 50 caracteres.
+  const clientTransactionId = `${environment}-${userId}-${Date.now()}`.slice(0, 50);
+
+  await Payment.create({
+    user: userId,
+    plan: offer.plan,
+    amount: offer.amount,
+    currency: "USD",
+    isPresale: offer.isPresale,
+    accessMonths: offer.accessMonths,
+    environment,
+    clientTransactionId,
+    isNewUser: isNew,
+    plainPassword,
+  });
+
+  return {
+    amount: offer.amount,
+    amountCents,
+    isPresale: offer.isPresale,
+    clientTransactionId,
+    isNewUser: isNew,
+    plainPassword,
+    userId,
+  };
+}
+
+/** Payphone Button: redirección a la pasarela. */
+export async function prepareRetoPayment(
+  guestData: { email: string; name: string; lastName: string },
+  origin?: string,
+) {
+  const environment = resolveEnvironment(origin);
+  const credentials = getPayphoneCredentials(environment);
+  const frontendUrl = resolveFrontendUrl(origin);
+  const { amountCents, clientTransactionId, isNewUser, plainPassword, userId } =
+    await preparePaymentRecord(guestData, environment);
+
+  try {
+    const response = await axios.post(
+      `${PAYPHONE_BASE_URL}/Prepare`,
+      {
+        amount: amountCents,
+        amountWithoutTax: amountCents,
+        currency: "USD",
+        clientTransactionId,
+        storeId: credentials.storeId,
+        reference: PAYMENT_REFERENCE,
+        responseUrl: `${frontendUrl}/pay-response`,
+        cancellationUrl: `${frontendUrl}/`,
+      },
+      { headers: getAuthHeaders(environment) },
+    );
+
+    const data = response.data as {
+      paymentId?: string;
+      payWithCard?: string;
+      clientTransactionId?: string;
+    };
+
+    return {
+      paymentId: data.paymentId,
+      payWithCard: data.payWithCard,
+      clientTransactionId: data.clientTransactionId ?? clientTransactionId,
+      isNewUser,
+      plainPassword,
+      userId,
+      environment,
+    };
+  } catch (error) {
+    const axiosError = error as AxiosError<{ message?: string }>;
+    throw new CustomError(
+      axiosError.response?.data?.message || "Error preparing payment",
+      axiosError.response?.status || 500,
+    );
+  }
+}
+
+/** Payphone Payment Box: configuración que consume el SDK en el frontend. */
+export async function prepareRetoPaymentBox(
+  guestData: { email: string; name: string; lastName: string },
+  origin?: string,
+  offer: Offer = retoOffer(),
+) {
+  const environment = resolveEnvironment(origin);
+  const credentials = getPayphoneCredentials(environment);
+  const frontendUrl = resolveFrontendUrl(origin);
+  const { amount, amountCents, clientTransactionId, isPresale, userId } =
+    await preparePaymentRecord(guestData, environment, offer);
+
+  return {
+    token: credentials.token,
+    storeId: credentials.storeId,
+    // Servicio exento de IVA: todo el monto va en amountWithoutTax.
+    amount: amountCents,
+    amountWithoutTax: amountCents,
+    amountWithTax: 0,
+    tax: 0,
+    service: 0,
+    tip: 0,
+    currency: "USD",
+    clientTransactionId,
+    reference: offer.reference,
+    responseUrl: `${frontendUrl}/pay-response`,
+    lang: "es",
+    timeZone: -5,
+    // Correo de quien compra; Payphone pide teléfono y cédula en el formulario.
+    email: guestData.email.toLowerCase().trim(),
+    // Metadata para la UI: precio en dólares y si aplicó preventa.
+    displayAmount: amount,
+    isPresale,
+    accessMonths: offer.accessMonths,
+    environment,
+    userId,
+  };
+}
