@@ -58,6 +58,8 @@ export async function sendCoachingWelcomeEmail(input: {
   accessUntil: Date;
   password: string | null;
   loginUrl: string;
+  /** Prueba gratis: cuándo y cuánto se cobra, y dónde cancelar. */
+  trial?: { chargeAt: Date; amountCents: number; manageUrl: string };
 }): Promise<void> {
   const firstName = escapeHtml(input.name.trim().split(/\s+/)[0] || "");
   const until = input.accessUntil.toLocaleDateString("es-EC", { day: "numeric", month: "long", year: "numeric", timeZone: "America/Guayaquil" });
@@ -75,6 +77,18 @@ export async function sendCoachingWelcomeEmail(input: {
         </table>
       </td></tr>`
     : `<tr><td style="padding:0 32px 8px;font:14px/1.6 Arial,sans-serif;color:#4D3B33;">Entras con tu correo <strong>${escapeHtml(input.to)}</strong> y tu contraseña de siempre.</td></tr>`;
+  const trialBlock = input.trial
+    ? `<tr><td style="padding:0 32px 16px;">
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#FFFFFF;border:1px solid #EDE3D3;border-radius:12px;">
+          <tr><td style="padding:18px 22px;font:14px/1.6 Arial,sans-serif;color:#4D3B33;">
+            <div style="font:700 11px Arial,sans-serif;letter-spacing:1.5px;text-transform:uppercase;color:#7A6A5D;margin-bottom:8px;">Tu prueba gratis</div>
+            Tienes acceso gratis hasta el <strong>${until}</strong>. El $1 con el que verificamos tu tarjeta se anula hoy mismo.
+            Ese día se cobrarán <strong>$${(input.trial.amountCents / 100).toFixed(2)}</strong> por tu plan ${escapeHtml(input.plan)} con la tarjeta que registraste.
+            Si no quieres seguir, cancela antes desde <a href="${input.trial.manageUrl}" style="color:#5E0B15;">Mis pagos</a> y no pagas nada.
+          </td></tr>
+        </table>
+      </td></tr>`
+    : "";
   const step = (n: string, title: string, text: string) => `
     <tr><td style="padding:0 32px 16px;">
       <table role="presentation" cellpadding="0" cellspacing="0"><tr>
@@ -102,6 +116,7 @@ export async function sendCoachingWelcomeEmail(input: {
       ${step("2", "Tu Fase 1 aparece en tu cuenta", "Cuatro semanas pensadas para ti, en casa o en el gimnasio, en «Mi asesoría».")}
       ${step("3", "Te avisamos cuando esté lista", "Por WhatsApp y por correo, solo para avisarte.")}
       ${credentials}
+      ${trialBlock}
       <tr><td style="padding:16px 32px 32px;">
         <a href="${escapeHtml(input.loginUrl)}" style="display:inline-block;background:#5E0B15;color:#F7F1E8;font:700 15px Arial,sans-serif;text-decoration:none;padding:16px 28px;border-radius:999px;">Entrar a mi cuenta</a>
       </td></tr>
