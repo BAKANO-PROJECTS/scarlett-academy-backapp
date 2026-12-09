@@ -1,6 +1,7 @@
 import { Setting } from "../../models/Setting";
 import { CustomError } from "../../errors/customError.error";
 import { COACHING_PLANS, DEFAULT_PRESALE, type CoachingPlanId } from "../../config/coaching";
+import { TRIAL_DAYS } from "../../config/trial";
 
 const PRICES_KEY = "coachingPrices";
 export const PLAN_IDS = Object.keys(COACHING_PLANS) as CoachingPlanId[];
@@ -39,6 +40,8 @@ export async function listPlans() {
   const settings = await getPriceSettings();
   const active = presaleActive(settings);
   return {
+    /** Días de la prueba gratis (verificación de $1 que se anula el mismo día). */
+    trialDays: TRIAL_DAYS,
     presale: {
       active,
       deadline: settings.presale.deadline,
