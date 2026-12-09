@@ -20,6 +20,11 @@ export interface IPayment extends Document {
   payphoneResponse: unknown;
   isNewUser: boolean;
   plainPassword: string | null;
+  /** Verificación de $1 de la prueba gratis: no es una compra y se reversa. */
+  isTrial: boolean;
+  /** Lo que se cobrará al terminar la prueba (precio aceptado en el checkout). */
+  trialPriceCents: number | null;
+  reversedAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -48,6 +53,9 @@ const paymentSchema = new Schema<IPayment>(
     payphoneResponse: { type: Schema.Types.Mixed, default: null },
     isNewUser: { type: Boolean, default: false },
     plainPassword: { type: String, default: null },
+    isTrial: { type: Boolean, default: false },
+    trialPriceCents: { type: Number, default: null },
+    reversedAt: { type: Date, default: null },
   },
   { timestamps: true },
 );
