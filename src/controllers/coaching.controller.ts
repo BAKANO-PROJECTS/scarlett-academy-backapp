@@ -38,7 +38,7 @@ export async function submit(req: Request, res: Response, next: NextFunction) {
 
 export async function checkout(req: Request, res: Response, next: NextFunction) {
   try {
-    const result = await coachingService.checkout(String(req.params.id), req.body?.plan, req.body?.acceptedTerms, requestOrigin(req), req.body?.coupon, req.body?.acceptedRecurring, clientIp(req));
+    const result = await coachingService.checkout(String(req.params.id), req.body?.plan, req.body?.acceptedTerms, requestOrigin(req), req.body?.coupon, req.body?.acceptedRecurring, clientIp(req), req.body?.trial === true);
     successResponse(res, result, "Coaching payment box prepared");
   } catch (error) {
     next(error);
