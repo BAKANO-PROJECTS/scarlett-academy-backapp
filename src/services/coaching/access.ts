@@ -3,6 +3,7 @@ import type { IPayment } from "../../models/Payment";
 import { CoachingIntake } from "../../models/CoachingIntake";
 import { resolveFrontendUrl } from "../../config/environments";
 import { COACHING_PLANS, type CoachingPlanId } from "../../config/coaching";
+import { TRIAL_DAYS } from "../../config/trial";
 import { sendPurchaseEvent } from "../metaPixel.service";
 import { ensurePlanForIntake } from "../trainingPlan.service";
 import { sendCoachingIntakePaidEmail, sendCoachingWelcomeEmail } from "../../helpers/email.helper";
@@ -25,9 +26,13 @@ export async function grantCoachingAccess(payment: IPayment, alreadyApproved: bo
   if (user && !alreadyApproved) {
     const now = new Date();
     const base = user.accessUntil && user.accessUntil > now ? user.accessUntil : now;
-    user.accessUntil = addMonths(base, payment.accessMonths || 1);
+    // Prueba gratis: 7 días, no meses. El primer cobro real los extiende.
+    user.accessUntil = payment.isTrial
+      ? new Date(base.getTime() + TRIAL_DAYS * 86_400_000)
+      : addMonths(base, payment.accessMonths || 1);
     user.subscriptionStatus = "active";
     user.accessSource = "payment";
+    if (payment.isTrial) user.trialUsedAt = now;
     await user.save();
 
     const loginUrl = `${resolveFrontendUrl(process.env.FRONTEND_URL)}/login`;
@@ -39,13 +44,17 @@ export async function grantCoachingAccess(payment: IPayment, alreadyApproved: bo
         accessUntil: user.accessUntil!,
         password: payment.plainPassword,
         loginUrl,
+        trial: payment.isTrial && payment.trialPriceCents
+          ? { chargeAt: user.accessUntil!, amountCents: payment.trialPriceCents, manageUrl: `${resolveFrontendUrl(process.env.FRONTEND_URL)}/app/pagos` }
+          : undefined,
       });
       emailSent = true;
     } catch (err) {
       console.error("[Coaching] Failed to send access email:", err);
     }
 
-    sendPurchaseEvent({ email: user.email, value: payment.amount, currency: payment.currency || "USD", eventSourceUrl: process.env.FRONTEND_URL })
+    // El $1 de verificación no es una venta: la compra se mide en el primer cobro.
+    if (!payment.isTrial) sendPurchaseEvent({ email: user.email, value: payment.amount, currency: payment.currency || "USD", eventSourceUrl: process.env.FRONTEND_URL })
       .catch((err) => console.error("[MetaPixel] Purchase event failed:", err));
   }
 
