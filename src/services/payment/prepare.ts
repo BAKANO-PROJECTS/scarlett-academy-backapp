@@ -21,6 +21,8 @@ interface Offer {
   accessMonths: number;
   isPresale: boolean;
   reference: string;
+  /** Prueba gratis: se cobra la verificación y esto queda para el día 8. */
+  trialPriceCents?: number;
 }
 
 function retoOffer(): Offer {
@@ -94,6 +96,8 @@ async function preparePaymentRecord(
     clientTransactionId,
     isNewUser: isNew,
     plainPassword,
+    isTrial: Boolean(offer.trialPriceCents),
+    trialPriceCents: offer.trialPriceCents ?? null,
   });
 
   return {
