@@ -12,6 +12,7 @@ import { resolveFrontendUrl } from "../config/environments";
 import { ACCESS_MONTHS } from "../config/pricing";
 import { grantCoachingAccess } from "./coaching/access";
 import { cancelForUser, createFromConfirmation } from "./subscription.service";
+import { reverseVerification } from "./subscription/trial";
 import {
   PAYPHONE_BOX_CONFIRM_URL,
   PayphoneEnvironment,
@@ -84,14 +85,20 @@ export async function confirmPayment(id: string, clientTxId: string, cardToken?:
         // Con tokenización habilitada Payphone devuelve el ctoken: deja lista la renovación.
         const confirmation = data as Record<string, unknown>;
         const token = cardToken || (confirmation.cardToken as string | undefined);
-        await createFromConfirmation(payment, confirmation, token, granted.accessUntil ?? null).catch((err) =>
-          console.error("[Subscription] No se pudo guardar la renovación:", err),
-        );
+        const sub = await createFromConfirmation(payment, confirmation, token, granted.accessUntil ?? null).catch((err) => {
+          console.error("[Subscription] No se pudo guardar la renovación:", err);
+          return null;
+        });
+        // Prueba gratis: con el token guardado, el $1 de verificación se anula.
+        // Sin token no se anula: sería regalar la prueba sin poder cobrar después.
+        if (payment.isTrial && sub) await reverseVerification(payment);
+        else if (payment.isTrial) console.error(`[Trial] ${payment.clientTransactionId}: sin token de Payphone, no se anula el $1 ni habrá cobro automático`);
       }
       return {
         status,
         transactionId: data.transactionId,
         data,
+        trial: payment.isTrial,
         ...granted,
       };
     }
