@@ -17,6 +17,8 @@ export interface IUser extends Document {
   foundingMember: boolean;
   /** Origen del acceso: compra Payphone, VIP dado por admin, o alta manual. */
   accessSource: "payment" | "vip" | "admin" | null;
+  /** Cuándo empezó su prueba gratis: una por persona. */
+  trialUsedAt: Date | null;
   /** Nota interna del admin al otorgar acceso VIP. */
   vipNote: string | null;
   createdAt: Date;
@@ -55,6 +57,7 @@ const userSchema = new Schema<IUser>(
       default: null,
     },
     vipNote: { type: String, default: null },
+    trialUsedAt: { type: Date, default: null },
   },
   { timestamps: true },
 );
