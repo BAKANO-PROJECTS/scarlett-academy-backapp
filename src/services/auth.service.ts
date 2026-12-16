@@ -1,3 +1,4 @@
+import { sendMilestone } from "./metaPixel.service";
 import { User } from "../models/User";
 import { CustomError } from "../errors/customError.error";
 import { hashPassword, comparePassword } from "../helpers/password.helper";
@@ -46,7 +47,7 @@ export async function register(
   const verificationToken = generateVerificationToken();
   const verificationTokenExpires = new Date(Date.now() + 24 * 60 * 60 * 1000);
 
-  await User.create({
+  const registered = await User.create({
     name: name.trim(),
     lastName: lastName.trim(),
     email: normalizedEmail,
@@ -55,6 +56,7 @@ export async function register(
     verificationTokenExpires,
   });
 
+  await sendMilestone("CompleteRegistration", String(registered._id), normalizedEmail, "/registro");
   await sendVerificationEmail(normalizedEmail, verificationToken, frontendUrl);
 
   return { email: normalizedEmail };

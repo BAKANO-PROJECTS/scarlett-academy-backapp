@@ -201,8 +201,8 @@ export async function confirmEbookPayment(id: unknown, clientTransactionId: unkn
     const finalPayment = updated || await EbookPayment.findById(payment._id);
     if (!finalPayment) throw new CustomError("Transaction not found", 404);
 
-    if (updated?.status === "approved") {
-      void sendPurchaseEvent({
+    if (updated?.status === "approved" && updated.environment === "prod") {
+      await sendPurchaseEvent({
         email: updated.buyer.email,
         value: updated.amountCents / 100,
         currency: updated.currency,

@@ -1,3 +1,4 @@
+import { sendPurchaseEvent } from "../metaPixel.service";
 import axios, { AxiosError } from "axios";
 import { ISubscription } from "../../models/Subscription";
 import { Payment } from "../../models/Payment";
@@ -110,10 +111,17 @@ export async function chargeOne(sub: ISubscription, now: Date): Promise<ChargeRe
     }
     sub.nextChargeAt = addMonths(sub.nextChargeAt, sub.intervalMonths);
     sub.lastFailure = null;
+    const firstCharge = sub.isTrial;
     sub.isTrial = false;
     sub.chargingAt = null;
     await sub.save();
     if (user && accessUntil) {
+      if (firstCharge && sub.environment === "prod") {
+        await sendPurchaseEvent({
+          email: user.email, value: sub.amountCents / 100, eventId: clientTransactionId,
+          contentName: "Asesoría " + plan, eventSourceUrl: "https://scarlettcordova.com/asesorias",
+        });
+      }
       await sendRenewalReceiptEmail({
         to: user.email, name: user.name, plan, amountCents: sub.amountCents, accessUntil,
         nextChargeAt: sub.nextChargeAt, card: cardLabel(sub),

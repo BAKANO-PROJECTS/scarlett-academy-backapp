@@ -1,3 +1,4 @@
+import { sendMilestone } from "./metaPixel.service";
 import crypto from "crypto";
 import { Types } from "mongoose";
 import { User } from "../models/User";
@@ -34,6 +35,7 @@ export async function submitIntake(body: unknown) {
     archetype: computeArchetype(answers, basics.age),
     followUp: { token: crypto.randomBytes(16).toString("hex"), lastDay: 0, coupons: [] },
   });
+  await sendMilestone("CompleteRegistration", intake.id as string, basics.email, "/asesorias");
   // El arquetipo y las alertas son internos: a la clienta solo le llega el plan sugerido.
   return { intakeId: intake.id as string, suggestedPlan: intake.suggestedPlan };
 }

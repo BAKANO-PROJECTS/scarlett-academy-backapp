@@ -136,8 +136,10 @@ export async function confirmPayment(id: string, clientTxId: string, cardToken?:
       }
     }
 
-    if (user?.email) {
-      sendPurchaseEvent({
+    if (user?.email && !alreadyApproved && payment.environment === "prod") {
+      await sendPurchaseEvent({
+        eventId: payment.clientTransactionId,
+        contentName: "Reto",
         email: user.email,
         value: payment.amount,
         currency: payment.currency || "USD",

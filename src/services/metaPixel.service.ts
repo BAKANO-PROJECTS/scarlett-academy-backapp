@@ -1,7 +1,7 @@
 import axios from "axios";
 import crypto from "crypto";
 
-const META_API_VERSION = "v19.0";
+const META_API_VERSION = "v24.0";
 const META_GRAPH_URL = "https://graph.facebook.com";
 
 function getPixelId(): string {
@@ -35,12 +35,23 @@ async function sendEvents(events: object[]): Promise<void> {
     await axios.post(
       url,
       { data: events },
-      { params: { access_token: accessToken } },
+      { headers: { Authorization: `Bearer ${accessToken}` }, timeout: 3000 },
     );
     console.log(`[MetaPixel] Sent ${events.length} event(s) OK`);
   } catch (err: any) {
-    console.error("[MetaPixel] Error sending event:", err?.response?.data || err?.message);
+    console.error("[MetaPixel] Error sending event:", err?.response?.data?.error?.code ?? err?.code);
   }
+}
+
+export async function sendMilestone(name: "CompleteRegistration" | "StartTrial", id: string, email: string, path: string) {
+  await sendEvents([{
+    event_name: name,
+    event_id: name + "_" + hashSha256(id),
+    event_time: eventTime(),
+    action_source: "website",
+    event_source_url: "https://scarlettcordova.com" + path,
+    user_data: { em: [hashSha256(email)] },
+  }]);
 }
 
 // ─── Purchase ────────────────────────────────────────────────────────────────
@@ -52,13 +63,13 @@ export async function sendPurchaseEvent(data: {
   eventSourceUrl?: string;
   clientIp?: string;
   userAgent?: string;
-  eventId?: string;
+  eventId: string;
   contentName?: string;
 }): Promise<void> {
   const event = {
     event_name: "Purchase",
     event_time: eventTime(),
-    ...(data.eventId ? { event_id: data.eventId } : {}),
+    event_id: hashSha256(data.eventId),
     action_source: "website",
     event_source_url: data.eventSourceUrl || process.env.FRONTEND_URL || "",
     user_data: {

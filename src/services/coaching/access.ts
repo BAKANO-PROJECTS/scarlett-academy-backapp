@@ -4,7 +4,7 @@ import { CoachingIntake } from "../../models/CoachingIntake";
 import { resolveFrontendUrl } from "../../config/environments";
 import { COACHING_PLANS, type CoachingPlanId } from "../../config/coaching";
 import { TRIAL_DAYS } from "../../config/trial";
-import { sendPurchaseEvent } from "../metaPixel.service";
+import { sendMilestone, sendPurchaseEvent } from "../metaPixel.service";
 import { ensurePlanForIntake } from "../trainingPlan.service";
 import { sendCoachingIntakePaidEmail, sendCoachingWelcomeEmail } from "../../helpers/email.helper";
 
@@ -54,8 +54,17 @@ export async function grantCoachingAccess(payment: IPayment, alreadyApproved: bo
     }
 
     // El $1 de verificación no es una venta: la compra se mide en el primer cobro.
-    if (!payment.isTrial) sendPurchaseEvent({ email: user.email, value: payment.amount, currency: payment.currency || "USD", eventSourceUrl: process.env.FRONTEND_URL })
-      .catch((err) => console.error("[MetaPixel] Purchase event failed:", err));
+    if (payment.environment === "prod") {
+      if (payment.isTrial) {
+        await sendMilestone("StartTrial", payment.clientTransactionId, user.email, "/asesorias");
+      } else {
+        await sendPurchaseEvent({
+          email: user.email, value: payment.amount, currency: payment.currency || "USD",
+          eventId: payment.clientTransactionId, contentName: "Asesoría " + payment.plan,
+          eventSourceUrl: "https://scarlettcordova.com/asesorias",
+        });
+      }
+    }
   }
 
   await markIntakePaid(payment.clientTransactionId).catch((err) =>
