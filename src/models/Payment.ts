@@ -3,8 +3,19 @@ import { Schema, model, Document, Types } from "mongoose";
 /** "reto" es el plan vigente (pago único, 3 meses). monthly/annual quedan por histórico. */
 export type PaymentPlan = "reto" | "monthly" | "semester" | "annual";
 
+/** La compra directa recoge los datos de facturación antes del cuestionario privado. */
+export interface CoachingCheckout {
+  basics: { name: string; city: string; country: string };
+  termsAcceptedAt: Date;
+  termsVersion: string;
+  welcomeSentAt?: Date;
+  recurringConsentAt: Date;
+  recurringConsentIp: string | null;
+}
+
 export interface IPayment extends Document {
   user: Types.ObjectId;
+  coachingCheckout?: CoachingCheckout;
   plan: PaymentPlan;
   amount: number;
   currency: "USD";
@@ -32,6 +43,21 @@ export interface IPayment extends Document {
 const paymentSchema = new Schema<IPayment>(
   {
     user: { type: Schema.Types.ObjectId, ref: "User", required: true },
+    coachingCheckout: {
+      type: new Schema<CoachingCheckout>({
+        basics: {
+          name: { type: String, required: true },
+          city: { type: String, required: true },
+          country: { type: String, required: true },
+        },
+        termsAcceptedAt: { type: Date, required: true },
+        termsVersion: { type: String, required: true },
+        welcomeSentAt: Date,
+        recurringConsentAt: { type: Date, required: true },
+        recurringConsentIp: { type: String, default: null },
+      }, { _id: false }),
+      default: undefined,
+    },
     plan: {
       type: String,
       enum: ["reto", "monthly", "semester", "annual"],
