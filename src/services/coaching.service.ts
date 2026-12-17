@@ -49,9 +49,7 @@ export function activeCoupon(intake: ICoachingIntake, now = new Date()) {
 }
 
 /** Precio con cupón: no se suma a un plan que ya está en preventa. */
-async function priceWithCoupon(plan: CoachingPlanId, percent: number | null) {
-  const { plans } = await listPlans();
-  const p = plans.find((x) => x.id === plan)!;
+function priceWithCoupon(p: { price: number; isPresale: boolean }, percent: number | null) {
   if (!percent || p.isPresale) return { amount: p.price, discounted: false };
   return { amount: Math.round(p.price * (100 - percent)) / 100, discounted: true };
 }
@@ -106,12 +104,14 @@ export async function checkout(intakeId: string, planInput: unknown, acceptedTer
       throw new CustomError("Este cupón venció o no corresponde a tu formulario", 400);
     }
   }
-  const { plans: available } = await listPlans();
-  if (!available.find((p) => p.id === plan)?.available) {
+  const { plans, trialDays } = await listPlans();
+  const selected = plans.find((p) => p.id === plan);
+  if (!selected?.available) {
     throw new CustomError("Por ahora solo está disponible la preventa del Anual VIP", 400);
   }
-  const { amount, discounted } = await priceWithCoupon(plan, coupon?.percent ?? null);
+  const { amount, discounted } = priceWithCoupon(selected, coupon?.percent ?? null);
   if (trial) {
+    if (!trialDays) throw new CustomError("La preventa requiere el pago completo. Actualiza la página para continuar.", 409);
     // Una prueba por persona: el correo es lo que la identifica.
     const existing = await User.findOne({ email: intake.basics.email.toLowerCase().trim() }).select("trialUsedAt");
     if (existing?.trialUsedAt) {
