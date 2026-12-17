@@ -48,7 +48,10 @@ export async function checkoutDirect(body: unknown, requestOrigin?: string, ip?:
     throw new CustomError("Pagos de prueba no configurados", 503);
   }
 
-  const { plans } = await listPlans();
+  const { plans, trialDays } = await listPlans();
+  if (b.trial && !trialDays) {
+    throw new CustomError("La preventa requiere el pago completo. Actualiza la página para continuar.", 409);
+  }
   const plan = plans.find(p => p.id === "annual");
   if (!plan?.available || plan.price !== b.expectedPrice || !Number.isFinite(plan.price) || plan.price <= 0) {
     throw new CustomError("La oferta cambió. Actualiza el precio antes de continuar.", 409);
