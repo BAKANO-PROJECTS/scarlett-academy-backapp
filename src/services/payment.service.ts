@@ -10,6 +10,7 @@ import {
 import { sendPurchaseEvent } from "./metaPixel.service";
 import { resolveFrontendUrl } from "../config/environments";
 import { ACCESS_MONTHS } from "../config/pricing";
+import { confirmDirect, replayDirect, sendDirectWelcome } from "./coaching/confirmation";
 import { grantCoachingAccess } from "./coaching/access";
 import { cancelForUser, createFromConfirmation } from "./subscription.service";
 import { reverseVerification } from "./subscription/trial";
@@ -34,6 +35,12 @@ function addMonths(date: Date, months: number): Date {
 
 export async function confirmPayment(id: string, clientTxId: string, cardToken?: string) {
   try {
+    if (typeof clientTxId !== "string" || typeof id !== "string" || !Number.isSafeInteger(Number(id)) || Number(id) <= 0) {
+      throw new CustomError("Datos de pago inválidos", 400);
+    }
+    const direct = /^(test|prod)-vip-/.test(clientTxId)
+      ? await Payment.findOne({ clientTransactionId: clientTxId }) : null;
+    if (direct?.coachingCheckout && direct.status === "approved") return await replayDirect(direct, Number(id));
     const environment: PayphoneEnvironment = clientTxId.startsWith("test-")
       ? "test"
       : "prod";
@@ -49,10 +56,9 @@ export async function confirmPayment(id: string, clientTxId: string, cardToken?:
       message?: string;
     };
 
-    const payment = await Payment.findOne({ clientTransactionId: clientTxId });
-    if (!payment) {
-      throw new CustomError("Transaction not found", 404);
-    }
+    const payment = direct ?? await Payment.findOne({ clientTransactionId: clientTxId });
+    if (!payment) throw new CustomError("Transaction not found", 404);
+    if (payment.coachingCheckout) return await confirmDirect(payment, Number(id), data, cardToken);
 
     // Recargar /pay-response no debe volver a sumar meses de acceso.
     const alreadyApproved = payment.status === "approved";
@@ -170,6 +176,7 @@ export async function confirmPayment(id: string, clientTxId: string, cardToken?:
 }
 
 export async function resendWelcomeEmail(clientTransactionId: string) {
+  if (typeof clientTransactionId !== "string") throw new CustomError("Transacción inválida", 400);
   const payment = await Payment.findOne({ clientTransactionId });
   if (!payment) {
     throw new CustomError("Transaction not found", 404);
@@ -185,7 +192,9 @@ export async function resendWelcomeEmail(clientTransactionId: string) {
   }
 
   const loginUrl = `${resolveFrontendUrl(process.env.FRONTEND_URL)}/login`;
-  if (payment.plainPassword) {
+  if (payment.coachingCheckout) {
+    await sendDirectWelcome(payment, user);
+  } else if (payment.plainPassword) {
     await sendPaymentWelcomeEmail(
       user.email,
       user.name,
