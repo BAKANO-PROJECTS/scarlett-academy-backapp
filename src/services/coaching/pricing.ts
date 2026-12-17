@@ -40,8 +40,8 @@ export async function listPlans() {
   const settings = await getPriceSettings();
   const active = presaleActive(settings);
   return {
-    /** Días de la prueba gratis (verificación de $1 que se anula el mismo día). */
-    trialDays: TRIAL_DAYS,
+    // La preventa se paga en su totalidad al comprar.
+    trialDays: active ? 0 : TRIAL_DAYS,
     presale: {
       active,
       deadline: settings.presale.deadline,
