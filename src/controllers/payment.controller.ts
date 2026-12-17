@@ -63,7 +63,8 @@ export async function prepareBox(
 
 export async function confirm(req: Request, res: Response, next: NextFunction) {
   try {
-    const { id, clientTransactionId, ctoken } = req.query;
+    res.set("Cache-Control", "no-store");
+    const { id, clientTransactionId, ctoken } = req.method === "POST" ? req.body ?? {} : req.query;
     if (!id || !clientTransactionId) {
       throw new CustomError("Incomplete parameters", 400);
     }
