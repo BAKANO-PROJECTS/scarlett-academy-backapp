@@ -1,6 +1,6 @@
-import { User } from "../../models/User";
+import { User, type IUser } from "../../models/User";
 import type { IPayment } from "../../models/Payment";
-import { CoachingIntake } from "../../models/CoachingIntake";
+import { CoachingIntake, type ICoachingIntake } from "../../models/CoachingIntake";
 import { resolveFrontendUrl } from "../../config/environments";
 import { COACHING_PLANS, type CoachingPlanId } from "../../config/coaching";
 import { TRIAL_DAYS } from "../../config/trial";
@@ -14,6 +14,34 @@ function addMonths(date: Date, months: number): Date {
   return result;
 }
 
+export function applyCoachingAccess(user: IUser, payment: IPayment) {
+  const now = new Date();
+  const base = user.accessUntil && user.accessUntil > now ? user.accessUntil : now;
+  // Prueba gratis: 7 días, no meses. El primer cobro real los extiende.
+  user.accessUntil = payment.isTrial
+    ? new Date(base.getTime() + TRIAL_DAYS * 86_400_000)
+    : addMonths(base, payment.accessMonths || 1);
+  user.subscriptionStatus = "active";
+  user.accessSource = "payment";
+  if (payment.isTrial) user.trialUsedAt = now;
+}
+
+export async function trackCoachingAccess(user: IUser, payment: IPayment) {
+  const path = payment.coachingCheckout ? "/" : "/asesorias";
+  // El $1 de verificación no es una venta: la compra se mide en el primer cobro.
+  if (payment.environment === "prod") {
+    if (payment.isTrial) {
+      await sendMilestone("StartTrial", payment.clientTransactionId, user.email, path);
+    } else {
+      await sendPurchaseEvent({
+        email: user.email, value: payment.amount, currency: payment.currency || "USD",
+        eventId: payment.clientTransactionId, contentName: "Asesoría " + payment.plan,
+        eventSourceUrl: "https://scarlettcordova.com" + path,
+      });
+    }
+  }
+}
+
 /**
  * Pago de asesoría aprobado: suma los meses al acceso y le escribe a la clienta.
  * A diferencia del reto, nunca cambia la contraseña de una cuenta que ya existe.
@@ -24,15 +52,7 @@ export async function grantCoachingAccess(payment: IPayment, alreadyApproved: bo
   let emailSent = false;
 
   if (user && !alreadyApproved) {
-    const now = new Date();
-    const base = user.accessUntil && user.accessUntil > now ? user.accessUntil : now;
-    // Prueba gratis: 7 días, no meses. El primer cobro real los extiende.
-    user.accessUntil = payment.isTrial
-      ? new Date(base.getTime() + TRIAL_DAYS * 86_400_000)
-      : addMonths(base, payment.accessMonths || 1);
-    user.subscriptionStatus = "active";
-    user.accessSource = "payment";
-    if (payment.isTrial) user.trialUsedAt = now;
+    applyCoachingAccess(user, payment);
     await user.save();
 
     const loginUrl = `${resolveFrontendUrl(process.env.FRONTEND_URL)}/login`;
@@ -53,18 +73,7 @@ export async function grantCoachingAccess(payment: IPayment, alreadyApproved: bo
       console.error("[Coaching] Failed to send access email:", err);
     }
 
-    // El $1 de verificación no es una venta: la compra se mide en el primer cobro.
-    if (payment.environment === "prod") {
-      if (payment.isTrial) {
-        await sendMilestone("StartTrial", payment.clientTransactionId, user.email, "/asesorias");
-      } else {
-        await sendPurchaseEvent({
-          email: user.email, value: payment.amount, currency: payment.currency || "USD",
-          eventId: payment.clientTransactionId, contentName: "Asesoría " + payment.plan,
-          eventSourceUrl: "https://scarlettcordova.com/asesorias",
-        });
-      }
-    }
+    await trackCoachingAccess(user, payment);
   }
 
   await markIntakePaid(payment.clientTransactionId).catch((err) =>
@@ -91,6 +100,10 @@ export async function markIntakePaid(clientTransactionId: string) {
     { new: true },
   );
   if (!intake) return;
+  await notifyPaidIntake(intake);
+}
+
+export async function notifyPaidIntake(intake: ICoachingIntake, front = process.env.FRONTEND_URL || "") {
   const to = process.env.COACHING_NOTIFY_EMAIL;
   if (!to) return;
   await sendCoachingIntakePaidEmail({
@@ -100,6 +113,6 @@ export async function markIntakePaid(clientTransactionId: string) {
     alerts: intake.alerts,
     archetype: intake.archetype,
     whatsapp: intake.basics.whatsapp,
-    adminUrl: `${(process.env.FRONTEND_URL || "").replace(/\/$/, "")}/admin/asesorias`,
+    adminUrl: `${front.replace(/\/$/, "")}/admin/asesorias`,
   }).catch((err) => console.error("[Coaching] Notify email failed:", err));
 }
