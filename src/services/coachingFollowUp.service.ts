@@ -1,4 +1,5 @@
 import crypto from "crypto";
+import { User } from "../models/User";
 import { CoachingIntake, type ICoachingIntake } from "../models/CoachingIntake";
 import { COACHING_PLANS } from "../config/coaching";
 import { resolveFrontendUrl } from "../config/environments";
@@ -48,6 +49,11 @@ export async function runDailyFollowUp(apiBaseUrl: string, now = new Date()) {
   const paidEmails = new Set(
     (await CoachingIntake.distinct("basics.email", { status: "paid" })) as string[],
   );
+  // La compra directa puede estar aprobada aun cuando falta el cuestionario.
+  const activeEmails = await User.distinct("email", {
+    email: { $in: candidates.map(i => i.basics.email) }, accessSource: "payment", accessUntil: { $gt: now },
+  });
+  activeEmails.forEach(email => paidEmails.add(email));
   const { presale, plans } = await listPlans();
   const annualPresale = presale.active && Boolean(presale.prices.annual);
   const annual = plans.find((p) => p.id === "annual")!;
