@@ -1,3 +1,5 @@
+import { pendingIntake } from "./coaching/direct";
+export { checkoutDirect, completePaidIntake } from "./coaching/direct";
 import { sendMilestone } from "./metaPixel.service";
 import crypto from "crypto";
 import { Types } from "mongoose";
@@ -186,6 +188,7 @@ export async function mine(userId: string) {
   return {
     name: user.name,
     accessUntil: user.accessUntil,
+    pendingIntake: await pendingIntake(userId, user.email, user.accessUntil),
     intake: intake && {
       status: intake.status,
       plan: intake.chosenPlan ? COACHING_PLANS[intake.chosenPlan].name : null,
