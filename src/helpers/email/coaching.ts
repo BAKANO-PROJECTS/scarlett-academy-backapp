@@ -58,6 +58,10 @@ export async function sendCoachingWelcomeEmail(input: {
   accessUntil: Date;
   password: string | null;
   loginUrl: string;
+  direct?: {
+    needsIntake: boolean; trialReversed: boolean; renewalActive: boolean;
+    setupUrl?: string; recoveryUrl: string;
+  };
   /** Prueba gratis: cuándo y cuánto se cobra, y dónde cancelar. */
   trial?: { chargeAt: Date; amountCents: number; manageUrl: string };
 }): Promise<void> {
@@ -65,7 +69,15 @@ export async function sendCoachingWelcomeEmail(input: {
   const until = input.accessUntil.toLocaleDateString("es-EC", { day: "numeric", month: "long", year: "numeric", timeZone: "America/Guayaquil" });
   const hero = `${CLD}/w_1200,h_760,c_fill,g_face,q_auto,f_jpg/metodosk/sk-13`;
   const portrait = `${CLD}/w_240,h_240,c_fill,g_face,q_auto,f_jpg/metodosk/sk-14`;
-  const credentials = input.password
+  const credentials = input.direct
+    ? `<tr><td style="padding:0 32px 8px;font:14px/1.6 Arial,sans-serif;color:#4D3B33;">
+        Usa el correo de tu compra, <strong>${escapeHtml(input.to)}</strong>.
+        ${input.direct.setupUrl
+          ? `<a href="${escapeHtml(input.direct.setupUrl)}">Crea tu contraseña</a> con este enlace válido durante una hora. Si venció, `
+          : "Si aún no tienes contraseña o la olvidaste, "}
+        <a href="${escapeHtml(input.direct.recoveryUrl)}">solicita un enlace de acceso</a>.
+      </td></tr>`
+    : input.password
     ? `<tr><td style="padding:0 32px 8px;">
         <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#EDE3D3;border-radius:12px;">
           <tr><td style="padding:20px 24px;font:14px/1.6 Arial,sans-serif;color:#5E0B15;">
@@ -82,9 +94,14 @@ export async function sendCoachingWelcomeEmail(input: {
         <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#FFFFFF;border:1px solid #EDE3D3;border-radius:12px;">
           <tr><td style="padding:18px 22px;font:14px/1.6 Arial,sans-serif;color:#4D3B33;">
             <div style="font:700 11px Arial,sans-serif;letter-spacing:1.5px;text-transform:uppercase;color:#7A6A5D;margin-bottom:8px;">Tu prueba gratis</div>
-            Tienes acceso gratis hasta el <strong>${until}</strong>. El $1 con el que verificamos tu tarjeta se anula hoy mismo.
-            Ese día se cobrarán <strong>$${(input.trial.amountCents / 100).toFixed(2)}</strong> por tu plan ${escapeHtml(input.plan)} con la tarjeta que registraste.
-            Si no quieres seguir, cancela antes desde <a href="${input.trial.manageUrl}" style="color:#5E0B15;">Mis pagos</a> y no pagas nada.
+            Tienes acceso de prueba hasta el <strong>${until}</strong>.
+            ${!input.direct ? "La tarjeta se verificó con $1." : input.direct.trialReversed
+              ? "Payphone confirmó la anulación del $1 de verificación."
+              : "La anulación del $1 de verificación está pendiente de confirmación. Escríbenos si aparece el cargo."}
+            ${input.direct && !input.direct.renewalActive
+              ? "La renovación automática no quedó activa. Escríbenos para continuar después de la prueba."
+              : `Al terminar la prueba se cobrarán <strong>$${(input.trial.amountCents / 100).toFixed(2)}</strong> por tu plan ${escapeHtml(input.plan)}.
+                Puedes cancelar antes desde <a href="${input.trial.manageUrl}" style="color:#5E0B15;">Mis pagos</a>.`}
           </td></tr>
         </table>
       </td></tr>`
@@ -97,7 +114,7 @@ export async function sendCoachingWelcomeEmail(input: {
       </tr></table>
     </td></tr>`;
 
-  await getResend().emails.send({
+  const { error } = await getResend().emails.send({
     from: getSender(),
     to: input.to,
     subject: `${firstName ? `${firstName}, ` : ""}tu asesoría con Scarlett está activa`,
@@ -112,9 +129,17 @@ export async function sendCoachingWelcomeEmail(input: {
         <p style="margin:14px 0 0;font:15px/1.6 Arial,sans-serif;color:#4D3B33;">Tu pago está confirmado y tu asesoría está activa hasta el <strong style="color:#5E0B15;">${until}</strong>.</p>
       </td></tr>
       <tr><td style="padding:24px 32px 8px;font:700 11px Arial,sans-serif;letter-spacing:1.5px;text-transform:uppercase;color:#7A6A5D;">Lo que sigue</td></tr>
-      ${step("1", "Scarlett revisa tu formulario", "Lee tus respuestas antes de armar tu plan.")}
-      ${step("2", "Tu Fase 1 aparece en tu cuenta", "Cuatro semanas pensadas para ti, en casa o en el gimnasio, en «Mi asesoría».")}
-      ${step("3", "Te avisamos cuando esté lista", "Por WhatsApp y por correo, solo para avisarte.")}
+      ${input.direct
+        ? step("1", "Inicia sesión", "Entra con el correo que usaste al pagar.")
+          + step("2", "Abre «Mi asesoría»", input.direct.needsIntake
+            ? "Completa tu cuestionario para que Scarlett pueda preparar tu plan."
+            : "Ya recibimos tu cuestionario.")
+          + step("3", "Revisa tu panel", "Allí verás las novedades sobre la apertura.")
+        : step("1", "Scarlett revisa tu formulario", "Lee tus respuestas antes de armar tu plan.")
+          + step("2", "Tu Fase 1 aparece en tu cuenta", "Cuatro semanas pensadas para ti, en casa o en el gimnasio, en «Mi asesoría».")
+          + step("3", "Te avisamos cuando esté lista", "Por WhatsApp y por correo, solo para avisarte.")}
+      ${input.direct && !input.trial && !input.direct.renewalActive
+        ? '<tr><td style="padding:0 32px 16px;">Tu compra está confirmada. La renovación automática no quedó activa.</td></tr>' : ""}
       ${credentials}
       ${trialBlock}
       <tr><td style="padding:16px 32px 32px;">
@@ -131,6 +156,7 @@ export async function sendCoachingWelcomeEmail(input: {
   </td></tr></table>
 </body></html>`,
   });
+  if (error) throw new Error("No se pudo enviar el correo de bienvenida");
 }
 
 /** Correo diario de seguimiento a quien llenó el formulario y no pagó. */
