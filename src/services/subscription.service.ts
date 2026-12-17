@@ -41,7 +41,7 @@ export async function createFromConfirmation(
   const plan = payment.plan as CoachingPlanId;
   if (!COACHING_PLANS[plan]) return null;
 
-  const intake = await CoachingIntake.findOne({ clientTransactionId: payment.clientTransactionId });
+  const intake = payment.coachingCheckout ?? await CoachingIntake.findOne({ clientTransactionId: payment.clientTransactionId });
   if (!intake?.recurringConsentAt) {
     console.warn(`[Subscription] ${payment.clientTransactionId}: sin consentimiento de renovación, no se guarda la tarjeta`);
     return null;
