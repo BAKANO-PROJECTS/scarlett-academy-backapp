@@ -26,6 +26,25 @@ export async function plans(_req: Request, res: Response, next: NextFunction) {
   }
 }
 
+export async function checkoutDirect(req: Request, res: Response, next: NextFunction) {
+  try {
+    const box = await coachingService.checkoutDirect(req.body, requestOrigin(req), clientIp(req));
+    successResponse(res, box, "Pago preparado");
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function completePaidIntake(req: AuthRequest, res: Response, next: NextFunction) {
+  try {
+    if (!req.user) throw new CustomError("Inicia sesión para continuar", 401);
+    const result = await coachingService.completePaidIntake(req.user.userId, req.body);
+    successResponse(res, result, "Cuestionario guardado");
+  } catch (error) {
+    next(error);
+  }
+}
+
 export async function submit(req: Request, res: Response, next: NextFunction) {
   try {
     // Honeypot: un bot rellena el campo oculto; respondemos ok sin guardar.
