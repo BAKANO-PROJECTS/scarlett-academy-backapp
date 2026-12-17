@@ -6,6 +6,8 @@ const router = Router();
 
 router.get("/plans", coachingController.plans);
 router.get("/mine", authMiddleware, coachingController.mine);
+router.post("/checkout", coachingController.checkoutDirect);
+router.post("/mine/intake", authMiddleware, coachingController.completePaidIntake);
 router.post("/intakes", coachingController.submit);
 router.post("/intakes/:id/checkout", coachingController.checkout);
 router.get("/intakes/:id/retomar", coachingController.resume);
