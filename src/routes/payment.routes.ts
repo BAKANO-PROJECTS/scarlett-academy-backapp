@@ -12,6 +12,7 @@ router.post("/ebook/prepare-box", paymentController.prepareEbookBox);
 router.post("/ebook/confirm", paymentController.confirmEbook);
 router.get("/ebook/return", paymentController.returnEbook);
 router.get("/history", authMiddleware, manualPaymentController.history);
+router.post("/confirm", paymentController.confirm);
 router.get("/confirm", paymentController.confirm);
 router.post(
   "/resend-welcome",
