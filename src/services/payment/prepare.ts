@@ -6,7 +6,7 @@ import { CustomError } from "../../errors/customError.error";
 import { hashPassword } from "../../helpers/password.helper";
 import { resolveEnvironment, resolveFrontendUrl } from "../../config/environments";
 import { PAYMENT_REFERENCE, currentPricing } from "../../config/pricing";
-import type { PaymentPlan } from "../../models/Payment";
+import type { PaymentPlan, CoachingCheckout } from "../../models/Payment";
 import {
   PAYPHONE_BASE_URL,
   PayphoneEnvironment,
@@ -23,6 +23,7 @@ interface Offer {
   reference: string;
   /** Prueba gratis: se cobra la verificación y esto queda para el día 8. */
   trialPriceCents?: number;
+  coachingCheckout?: CoachingCheckout;
 }
 
 function retoOffer(): Offer {
@@ -83,7 +84,9 @@ async function preparePaymentRecord(
 
   const amountCents = Math.round(offer.amount * 100);
   // Payphone limita clientTransactionId a 50 caracteres.
-  const clientTransactionId = `${environment}-${userId}-${Date.now()}`.slice(0, 50);
+  const clientTransactionId = offer.coachingCheckout
+    ? `${environment}-vip-${crypto.randomBytes(16).toString("hex")}`
+    : `${environment}-${userId}-${Date.now()}`.slice(0, 50);
 
   await Payment.create({
     user: userId,
@@ -95,7 +98,8 @@ async function preparePaymentRecord(
     environment,
     clientTransactionId,
     isNewUser: isNew,
-    plainPassword,
+    plainPassword: offer.coachingCheckout ? null : plainPassword,
+    coachingCheckout: offer.coachingCheckout,
     isTrial: Boolean(offer.trialPriceCents),
     trialPriceCents: offer.trialPriceCents ?? null,
   });
@@ -171,7 +175,7 @@ export async function prepareRetoPaymentBox(
   const environment = resolveEnvironment(origin);
   const credentials = getPayphoneCredentials(environment);
   const frontendUrl = resolveFrontendUrl(origin);
-  const { amount, amountCents, clientTransactionId, isPresale, userId } =
+  const { amount, amountCents, clientTransactionId, isPresale, userId, isNewUser } =
     await preparePaymentRecord(guestData, environment, offer);
 
   return {
@@ -194,6 +198,7 @@ export async function prepareRetoPaymentBox(
     email: guestData.email.toLowerCase().trim(),
     // Metadata para la UI: precio en dólares y si aplicó preventa.
     displayAmount: amount,
+    ...(offer.coachingCheckout ? { isNewUser } : {}),
     isPresale,
     accessMonths: offer.accessMonths,
     environment,
