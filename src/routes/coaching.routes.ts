@@ -1,8 +1,11 @@
+import * as conversionController from "../controllers/conversion.controller";
 import { Router } from "express";
 import * as coachingController from "../controllers/coaching.controller";
 import { authMiddleware } from "../middlewares/auth.middleware";
 
 const router = Router();
+
+router.post("/conversion", conversionController.record);
 
 router.get("/plans", coachingController.plans);
 router.get("/mine", authMiddleware, coachingController.mine);
