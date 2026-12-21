@@ -2,15 +2,36 @@ import { CustomError } from "../errors/customError.error";
 import { User } from "../models/User";
 import { AcademyCourse, type AcademyLesson } from "../models/AcademyCourse";
 import { AcademyProgress } from "../models/AcademyProgress";
-import { PAGE_SIZE, objectId, parseCourse, parsePage, parseVersion } from "./academyValidation";
+import { PAGE_SIZE, creditsEnabled, objectId, parseCourse, parsePage, parseVersion } from "./academyValidation";
+import { wallet } from "./academyWallet";
 
 export async function authorize(userId: string, admin: boolean) {
-  const user = await User.findById(objectId(userId)).select("role accessUntil").lean();
+  const user = await User.findById(objectId(userId)).select("role accessUntil isVerified").lean();
   if (!user) throw new CustomError("Inicia sesión de nuevo.", 401);
-  if (user.role === "admin") return;
+  if (user.role === "admin") return user;
   if (admin) throw new CustomError("Se requiere acceso de administración.", 403);
-  if (!user.accessUntil || user.accessUntil.getTime() <= Date.now()) {
+  if (creditsEnabled()) {
+    if (!user.isVerified) throw new CustomError("Verifica tu cuenta para ver los cursos.", 403);
+  } else if (!user.accessUntil || user.accessUntil.getTime() <= Date.now()) {
     throw new CustomError("Necesitas acceso vigente para ver los cursos.", 403);
+  }
+  return user;
+}
+
+// La autorización de rutas comprueba la cuenta. Con créditos activos cada
+// curso requiere además vigencia (costo cero) o un canje registrado.
+async function courseAccess(userId: string) {
+  if (!creditsEnabled()) return () => true;
+  const user = await authorize(userId, false);
+  if (user.role === "admin") return () => true;
+  const unlocked = new Set((await wallet(userId)).unlocked);
+  const active = (user.accessUntil?.getTime() ?? 0) > Date.now();
+  return (id: string, cost = 0) => unlocked.has(id) || (cost === 0 && active);
+}
+
+async function requireAccess(userId: string, id: string, cost: number) {
+  if (!(await courseAccess(userId))(id, cost)) {
+    throw new CustomError(cost ? "Canjea créditos para ver este curso." : "Necesitas acceso vigente para este curso.", 403);
   }
 }
 
@@ -23,7 +44,9 @@ function conflict(): never {
 }
 
 function visible(admin: boolean) {
-  return admin ? {} : { published: true };
+  if (admin) return {};
+  // Las primeras publicaciones no tenían campo cost.
+  return creditsEnabled() ? { published: true } : { published: true, cost: { $in: [0, null] } };
 }
 
 function progressKey(userId: string, courseId: string) {
@@ -39,10 +62,11 @@ function completed(lessons: Pick<AcademyLesson, "id">[], saved?: string[]) {
 export async function listCourses(userId: string, admin: boolean, page: unknown, q: unknown) {
   const { offset, pattern } = parsePage(page, q);
   const filter = { ...visible(admin), ...(q ? { $or: [{ title: pattern }, { category: pattern }] } : {}) };
-  const [courses, total] = await Promise.all([
-    AcademyCourse.find(filter).select("title description category published lessons.id")
+  const [courses, total, canRead] = await Promise.all([
+    AcademyCourse.find(filter).select("title description category published cost lessons.id")
       .sort({ updatedAt: -1, _id: -1 }).skip(offset).limit(PAGE_SIZE).lean(),
     AcademyCourse.countDocuments(filter),
+    courseAccess(userId),
   ]);
   const keys = courses.map(course => progressKey(userId, course._id.toString()));
   const progress = await AcademyProgress.find({ _id: { $in: keys } }).lean();
@@ -50,21 +74,24 @@ export async function listCourses(userId: string, admin: boolean, page: unknown,
   const items = courses.map(({ _id, lessons, ...info }, i) => ({
     ...info,
     id: _id.toString(),
+    cost: info.cost ?? 0,
+    locked: !canRead(_id.toString(), info.cost),
     total: lessons.length,
     completed: completed(lessons, byKey.get(keys[i])).length,
   }));
   return { items, total };
 }
 
-const courseFields = "title description category published lessons version";
+const courseFields = "title description category published cost lessons version";
 
 export async function readCourse(userId: string, admin: boolean, courseId: string) {
   const id = objectId(courseId);
   const course = await AcademyCourse.findOne({ _id: id, ...visible(admin) }).select(courseFields).lean();
   if (!course) notFound();
+  await requireAccess(userId, id, course.cost);
   const { _id, ...fields } = course;
   const progress = await AcademyProgress.findById(progressKey(userId, id)).lean();
-  return { ...fields, id, completedIds: completed(fields.lessons, progress?.completedIds) };
+  return { ...fields, id, cost: fields.cost ?? 0, completedIds: completed(fields.lessons, progress?.completedIds) };
 }
 
 export async function createCourse(input: unknown) {
@@ -76,10 +103,10 @@ export async function createCourse(input: unknown) {
 export async function updateCourse(courseId: string, input: unknown) {
   const id = objectId(courseId);
   const version = parseVersion(input);
-  const current = await AcademyCourse.findById(id).select("version lessons.id").lean();
+  const current = await AcademyCourse.findById(id).select("version cost lessons.id").lean();
   if (!current) notFound();
   if (current.version !== version) conflict();
-  const data = parseCourse(input, current.lessons);
+  const data = parseCourse(input, current.lessons, current.cost);
   const result = await AcademyCourse.updateOne(
     { _id: id, version },
     { $set: data, $inc: { version: 1 } },
@@ -92,8 +119,9 @@ export async function updateCourse(courseId: string, input: unknown) {
 export async function completeLesson(userId: string, courseId: string, lessonId: string) {
   const id = objectId(courseId);
   const lesson = objectId(lessonId);
-  const course = await AcademyCourse.findOne({ _id: id, published: true }).select("lessons.id").lean();
+  const course = await AcademyCourse.findOne({ _id: id, ...visible(false) }).select("cost lessons.id").lean();
   if (!course) notFound();
+  await requireAccess(userId, id, course.cost);
   if (!course.lessons.some(item => item.id === lesson)) {
     throw new CustomError("Esta clase no está disponible.", 404);
   }
