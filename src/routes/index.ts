@@ -1,3 +1,4 @@
+import mongoose from "mongoose";
 import express, { Application } from "express";
 import authRouter from "./auth.routes";
 import paymentRouter from "./payment.routes";
@@ -14,6 +15,13 @@ import * as paymentController from "../controllers/payment.controller";
 function routerApi(app: Application) {
   const router = express.Router();
   app.use("/api", router);
+
+  router.get("/health", (_req, res) => {
+    const connected = mongoose.connection.readyState === 1;
+    res.set("Cache-Control", "no-store").status(connected ? 200 : 503).json(
+      connected ? { status: "ok", db: "connected" } : { status: "unavailable", db: "disconnected" },
+    );
+  });
 
   router.use("/auth", authRouter);
   router.use("/payments", paymentRouter);
