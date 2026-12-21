@@ -1,0 +1,128 @@
+import { createHash, randomInt } from "node:crypto";
+import { waitUntil } from "@vercel/functions";
+import { COACHING_PLANS, type CoachingPlanId } from "../config/coaching";
+import { ConversionReview, ConversionVisit, type Offer } from "../models/Conversion";
+import { decide, initial, type Counts, type Decision, type Stats, type Variant } from "./conversionDecision";
+
+const CUTOFF = "2027-01-12";
+const uuid = /^[a-f\d]{8}-[a-f\d]{4}-4[a-f\d]{3}-[89ab][a-f\d]{3}-[a-f\d]{12}$/i;
+const directId = /^prod-vip-[a-f\d]{32}$/;
+const dayFormat = new Intl.DateTimeFormat("sv-SE", { timeZone: "America/Guayaquil" });
+function period(now: Date) {
+  const today = dayFormat.format(now);
+  const offer: Offer = today < CUTOFF ? "presale" : "regular";
+  return { offer, today };
+}
+
+const hash = (value: string) => createHash("sha256").update(value).digest("hex");
+const visitKey = (id: string, offer: Offer, since: string) => hash(`${offer}:${since}:${id.toLowerCase()}`);
+const empty = (): Counts => ({ views: 0, selections: 0, checkouts: 0, purchases: 0 });
+
+async function statistics(offer: Offer, since: string, today: string, includeToday: boolean) {
+  const stats: Stats = { control: empty(), clarity: empty(), action: empty() };
+  const rows = await ConversionVisit.aggregate<Counts & { _id: Variant }>([
+    { $match: { offer, since, day: { $gte: since, [includeToday ? "$lte" : "$lt"]: today } } },
+    { $group: {
+      _id: "$variant",
+      views: { $sum: 1 },
+      selections: { $sum: { $cond: ["$selectedPlan", 1, 0] } },
+      checkouts: { $sum: { $cond: [{ $gt: [{ $size: { $ifNull: ["$attempts", []] } }, 0] }, 1, 0] } },
+      purchases: { $sum: { $cond: ["$purchased", 1, 0] } },
+    } },
+  ]).option({ maxTimeMS: 3000 });
+  for (const { _id, ...counts } of rows) stats[_id] = counts;
+  return stats;
+}
+
+async function latest(offer: Offer, today: string) {
+  return ConversionReview.findOne({ _id: { $gte: offer + ":", $lte: offer + ":" + today } })
+    .sort({ _id: -1 }).lean();
+}
+
+/** Solo la primera vista válida del día inicia una revisión. Dos instancias concurrentes
+ * pueden calcularla, pero leen la misma decisión ganadora del upsert atómico. */
+async function dailyReview(offer: Offer, today: string): Promise<Decision> {
+  const _id = offer + ":" + today;
+  const previous = await latest(offer, today);
+  if (previous?._id === _id) return previous.decision;
+  const prior = previous?.decision;
+  const decision = prior
+    ? decide(prior, await statistics(offer, prior.since, today, false), today, offer === "presale" ? CUTOFF : null)
+    : initial(today);
+  const row = await ConversionReview.findOneAndUpdate(
+    { _id }, { $setOnInsert: { decision } }, { upsert: true, new: true, runValidators: true },
+  ).lean();
+  return row.decision;
+}
+
+export async function summary(now = new Date()) {
+  const { offer, today } = period(now);
+  const decision = (await latest(offer, today))?.decision ?? initial(today);
+  return { offer, today, decision, stats: await statistics(offer, decision.since, today, true) };
+}
+
+type Event = { visitId: string } & ({ event: "view" } | { event: "select"; plan: CoachingPlanId });
+export function validEvent(body: unknown): body is Event {
+  if (!body || typeof body !== "object" || Array.isArray(body)) return false;
+  const { visitId, event, plan } = body as Record<string, unknown>;
+  if (typeof visitId !== "string" || !uuid.test(visitId)) return false;
+  if (event === "view") return Object.keys(body).length === 2;
+  return event === "select" && Object.keys(body).length === 3 &&
+    typeof plan === "string" && Object.hasOwn(COACHING_PLANS, plan);
+}
+
+export async function recordEvent(event: Event, now = new Date()): Promise<Variant | null> {
+  const { offer, today } = period(now);
+  if (event.event === "view") {
+    const { stage, active, challenger, since } = await dailyReview(offer, today);
+    const variant = stage === "testing" && challenger && randomInt(2) ? challenger : active;
+    const record = await ConversionVisit.findOneAndUpdate(
+      { _id: visitKey(event.visitId, offer, since) },
+      { $setOnInsert: { day: today, offer, since, variant } },
+      { upsert: true, new: true, runValidators: true, projection: { variant: 1 } },
+    ).lean();
+    return record.variant;
+  }
+
+  if (offer === "presale" && event.plan === "monthly") return null;
+  const current = await latest(offer, today);
+  if (!current) return null;
+  const _id = visitKey(event.visitId, offer, current.decision.since);
+  const saved = await ConversionVisit.findOneAndUpdate(
+    { _id, selectedPlan: { $exists: false } }, { $set: { selectedPlan: event.plan } },
+    { new: true, projection: { variant: 1 } },
+  ).lean();
+  return saved?.variant ?? (await ConversionVisit.findById(_id, "variant").lean())?.variant ?? null;
+}
+
+// El ciclo de vida de la función se extiende solo para la métrica. Ningún error
+// de telemetría puede alterar, retrasar o invalidar la respuesta de PayPhone.
+function background(operation: () => Promise<void>) {
+  const failed = () => console.warn("[Conversion] Métrica no registrada");
+  try { waitUntil(operation().catch(failed)); } catch { failed(); }
+}
+
+export function trackCheckout(id: unknown, transaction: string, isPresale: boolean) {
+  if (process.env.VERCEL_ENV !== "production" || typeof id !== "string" || !uuid.test(id) || !directId.test(transaction)) return;
+  background(async () => {
+    const { offer, today } = period(new Date());
+    if ((offer === "presale") !== isPresale) return;
+    const current = await latest(offer, today);
+    if (!current) return;
+    // Varios intentos siguen contando como un solo inicio. Cualquiera puede confirmarse.
+    await ConversionVisit.updateOne(
+      { _id: visitKey(id, offer, current.decision.since), purchased: { $ne: true } },
+      { $addToSet: { attempts: hash(transaction) } },
+    );
+  });
+}
+
+export function trackPurchase(transaction: unknown) {
+  if (process.env.VERCEL_ENV !== "production" || typeof transaction !== "string" || !directId.test(transaction)) return;
+  background(async () => {
+    await ConversionVisit.updateOne(
+      { attempts: hash(transaction), purchased: { $ne: true } },
+      { $set: { purchased: true } },
+    );
+  });
+}
