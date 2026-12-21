@@ -1,3 +1,4 @@
+import * as conversionController from "../controllers/conversion.controller";
 import { Router } from "express";
 import { adminMiddleware } from "../middlewares/admin.middleware";
 import { upload } from "../middlewares/upload.middleware";
@@ -7,6 +8,8 @@ import * as coachingController from "../controllers/coaching.controller";
 import * as trainingController from "../controllers/training.controller";
 
 const router = Router();
+
+router.get("/conversion", adminMiddleware, conversionController.adminSummary);
 
 router.get("/users", adminMiddleware, adminController.listUsers);
 router.post("/users", adminMiddleware, adminController.createUser);
