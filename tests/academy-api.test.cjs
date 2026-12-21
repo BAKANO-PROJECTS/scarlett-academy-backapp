@@ -12,6 +12,7 @@ const mongoose = require("mongoose");
 
 process.env.JWT_SECRET = randomBytes(32).toString("hex");
 process.env.SLACK_ERROR_WEBHOOK = "";
+process.env.ACADEMY_CREDITS_ENABLED = "false";
 const { createApp } = require("../dist/app");
 const { User } = require("../dist/models/User");
 const { AcademyCourse } = require("../dist/models/AcademyCourse");
@@ -27,7 +28,7 @@ const published = {
 };
 
 test("acepta borradores sin material y solo publica clases completas con video permitido o texto", () => {
-  assert.deepEqual(parseCourse(draft), draft);
+  assert.deepEqual(parseCourse(draft), { ...draft, cost: 0 });
   assert.equal(parseCourse(published).lessons.length, 2);
   for (const item of [
     { ...draft, published: true }, { ...draft, title: "" }, { ...draft, title: "A".repeat(121) },
@@ -76,6 +77,7 @@ async function api(t) {
 test("las rutas privadas rechazan peticiones sin sesión antes de consultar la base", async t => {
   const request = await api(t);
   await request(null, "/courses", 401);
+  await request(null, "/wallet", 401);
   await request(null, "/admin/courses", 401, "POST", published);
   await request(null, "/courses/1/lessons/2/complete", 401, "PUT", {});
   await request(generateAccessToken({ accountType: "user" }), "/admin/courses", 403);
@@ -158,4 +160,101 @@ test("roles, publicación, concurrencia, progreso individual y vigencia del acce
   await request(student, "/courses", 403);
   await User.updateOne({ _id: owner._id }, { role: "user" });
   await request(admin, edit, 403);
+});
+
+test("costo entero, publicación desactivada por defecto y borradores editables", () => {
+  for (const cost of [null, true, 10001, -1, 1.5, "5"]) {
+    assert.throws(() => parseCourse({ ...draft, cost }), { status: 400 });
+  }
+  assert.equal(parseCourse({ ...draft, cost: 10000 }).cost, 10000);
+  assert.equal(parseCourse(draft, [], 42).cost, 42);
+  assert.throws(() => parseCourse({ ...published, cost: 1 }), { status: 400 });
+});
+
+test("canjes y recargas son atómicos, sin expiración y sin acceso a material ajeno", {
+  skip: !process.env.MONGOD_BINARY, timeout: 30000,
+}, async t => {
+  const { AcademyWallet } = require("../dist/models/AcademyWallet");
+  const { credit, unlock, wallet } = require("../dist/services/academyWallet");
+  await isolatedMongo(t);
+  await AcademyWallet.init();
+  const request = await api(t);
+  const create = async fields => {
+    const email = randomBytes(10).toString("hex") + "@example.org";
+    const user = await User.create({ email, name: "A", lastName: "B", password: "test", isVerified: true, ...fields });
+    const id = String(user._id);
+    return { id, token: generateAccessToken({ userId: id, email, accountType: user.role }) };
+  };
+  const { token: admin } = await create({ role: "admin" });
+  const { token, id } = await create({ accessUntil: new Date(0) });
+  const active = await create({ accessUntil: new Date(Date.now() + 60000) });
+  const unverified = await create({ isVerified: false });
+  const save = fields => request(admin, "/admin/courses", 201, "POST", { ...published, ...fields });
+  const regular = await save({});
+  await AcademyCourse.updateOne({ _id: regular.id }, { $unset: { cost: "" } });
+  assert.equal((await request(active.token, "/courses")).items[0].cost, 0);
+  assert.equal((await request(token, "/wallet")).enabled, false);
+  await request(token, "/wallet/courses/" + regular.id, 404, "POST", { cost: 1 });
+  await assert.rejects(credit(id, "test", 7), { status: 404 });
+  await assert.rejects(unlock(id, regular.id, 7), { status: 404 });
+  await request(admin, "/admin/courses", 400, "POST", { ...published, cost: 7 });
+  process.env.ACADEMY_CREDITS_ENABLED = "true";
+  t.after(() => { process.env.ACADEMY_CREDITS_ENABLED = "false"; });
+  const course = await save({ cost: 7 });
+  const hidden = await save({ cost: 1, published: false });
+  const path = "/courses/" + course.id;
+  const complete = path + "/lessons/" + course.lessons[0].id + "/complete";
+  const inactivePage = await request(token, "/courses");
+  assert.equal(inactivePage.total, 2);
+  assert.ok(inactivePage.items.every(item => item.locked && !item.lessons));
+  assert.equal((await request(active.token, "/courses")).items.find(item => !item.cost).locked, false);
+  await request(unverified.token, "/courses", 403);
+  await request(unverified.token, "/wallet", 403);
+  const buy = "/wallet" + path;
+  await request(token, buy, 400, "POST", { cost: 0 });
+  await request(token, buy, 409, "POST", { cost: 6 });
+  await request(token, buy, 402, "POST", { cost: 7 });
+  await request(token, "/courses/" + regular.id, 403);
+  await request(token, path, 403);
+  await request(token, complete, 403, "PUT", {});
+  await request(active.token, path, 403);
+  await request(admin, path);
+  await assert.rejects(unlock(unverified.id, course.id, 7), { status: 403 });
+  await assert.rejects(unlock(id, course.id, 7), { status: 402 });
+  await assert.rejects(unlock(id, course.id, 6), { status: 409 });
+  await assert.rejects(unlock(id, hidden.id, 1), { status: 404 });
+  for (const amount of [1.25, -1, 0, "3", Number.MAX_SAFE_INTEGER + 1]) {
+    await assert.rejects(credit(id, "x", amount), { status: 400 });
+    await assert.rejects(unlock(id, course.id, amount), { status: 400 });
+  }
+  assert.deepEqual(await wallet(id), { balance: 0, unlocked: [] });
+  await Promise.all(Array.from({ length: 10 }, () => credit(id, "provider:first", 7)));
+  await assert.rejects(credit(active.id, "provider:first", 7), { status: 409 });
+  await assert.rejects(credit(id, "provider:first", 8), { status: 409 });
+  assert.equal((await wallet(id)).balance, 7);
+  assert.equal((await request(token, "/wallet")).balance, 7);
+  await Promise.all(Array.from({ length: 10 }, () => request(token, buy, 200, "POST", { cost: 7 })));
+  assert.equal((await request(token, "/wallet")).balance, 0);
+  await credit(id, "provider:first", 7);
+  assert.deepEqual(await wallet(id), { balance: 0, unlocked: [course.id] });
+  const state = await AcademyWallet.findById(id).lean();
+  assert.deepEqual(state.movements.map(m => m.amount), [7, -7]);
+  await request(token, path);
+  await request(token, complete, 200, "PUT", {});
+  assert.equal((await request(token, "/courses")).items.find(item => item.cost).locked, false);
+  const second = await save({ cost: 4 });
+  await Promise.all(Array.from({ length: 32 }, (_, i) => credit(active.id, "provider:" + (i % 8), 1)));
+  const results = await Promise.allSettled([unlock(active.id, second.id, 4), unlock(active.id, course.id, 7)]);
+  assert.equal(results.filter(result => result.status === "fulfilled").length, 1);
+  assert.equal(results.find(result => result.status === "rejected").reason.status, 402);
+  const { unlocked, balance } = await wallet(active.id);
+  assert.equal(unlocked.length, 1);
+  assert.equal(balance, unlocked[0] === second.id ? 4 : 1);
+  process.env.ACADEMY_CREDITS_ENABLED = "false";
+  assert.equal((await request(active.token, "/courses")).total, 1);
+  await request(active.token, path, 404);
+  await request(active.token, complete, 404, "PUT", {});
+  await request(admin, "/admin" + path);
+  process.env.ACADEMY_CREDITS_ENABLED = "true";
+  await request(token, path);
 });
