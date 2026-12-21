@@ -19,6 +19,7 @@ const courseSchema = new Schema({
   description: { type: String, default: "", maxlength: 600 },
   category: { type: String, default: "", maxlength: 60 },
   published: { type: Boolean, default: false },
+  cost: { type: Number, min: 0, max: 10000, default: 0, validate: Number.isInteger },
   lessons: { type: [lessonSchema], default: [] },
   version: { type: Number, default: 1 },
 }, { timestamps: true, versionKey: false });
