@@ -1,3 +1,5 @@
+import { canMeasure } from "./conversion.controller";
+import { trackCheckout } from "../services/conversion.service";
 import { Request, Response, NextFunction } from "express";
 import { successResponse } from "../helpers/response.helper";
 import { CustomError } from "../errors/customError.error";
@@ -30,6 +32,9 @@ export async function plans(_req: Request, res: Response, next: NextFunction) {
 export async function checkoutDirect(req: Request, res: Response, next: NextFunction) {
   try {
     const box = await coachingService.checkoutDirect(req.body, requestOrigin(req), clientIp(req));
+    if (req.body?.trial === false && box.environment === "prod" && canMeasure(req)) {
+      trackCheckout(req.body.visitId, box.clientTransactionId, box.isPresale);
+    }
     successResponse(res, box, "Pago preparado");
   } catch (error) {
     next(error);
