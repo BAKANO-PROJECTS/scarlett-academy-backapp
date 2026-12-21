@@ -1,3 +1,5 @@
+import { canMeasure } from "./conversion.controller";
+import { trackPurchase } from "../services/conversion.service";
 import { Request, Response, NextFunction } from "express";
 import { AuthRequest } from "../types/AuthRequest";
 import { CustomError } from "../errors/customError.error";
@@ -73,6 +75,10 @@ export async function confirm(req: Request, res: Response, next: NextFunction) {
       clientTransactionId as string,
       typeof ctoken === "string" && ctoken ? ctoken : undefined,
     );
+    // Solo una confirmación directa aprobada y con vínculo previo puede sumar una compra.
+    if (result.status === "approved" && "trial" in result && result.trial === false && canMeasure(req)) {
+      trackPurchase(clientTransactionId);
+    }
     const message =
       result.status === "approved"
         ? "Payment approved successfully"
