@@ -1,5 +1,5 @@
 import { Schema, model, Document, Types } from "mongoose";
-import type { CoachingPlanId } from "../config/coaching";
+import { COACHING_PLANS, type CoachingPlanId } from "../config/coaching";
 
 /**
  * Cobro recurrente de una asesoría con la tarjeta tokenizada por Payphone.
@@ -39,7 +39,7 @@ export interface ISubscription extends Document {
 const subscriptionSchema = new Schema<ISubscription>(
   {
     user: { type: Schema.Types.ObjectId, ref: "User", required: true, index: true },
-    plan: { type: String, enum: ["monthly", "semester", "annual"], required: true },
+    plan: { type: String, enum: Object.keys(COACHING_PLANS), required: true },
     amountCents: { type: Number, required: true },
     intervalMonths: { type: Number, required: true },
     status: { type: String, enum: ["active", "past_due", "canceled"], default: "active", index: true },

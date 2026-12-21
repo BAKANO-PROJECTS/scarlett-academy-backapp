@@ -40,7 +40,7 @@ assert.equal(tierValidUntil(t0, 11).toISOString(), "2026-12-13T15:00:00.000Z");
 assert.equal(couponCode("  Nicole Andrade", "7q3k"), "SC-NICOLE-7Q3K");
 assert.equal(couponCode("Ñusta", "ab12"), "SC-NUSTA-AB12");
 for (let d = 1; d <= 15; d++) {
-  const c = followUpCopy(d, { firstName: "Nicole", answers: base, planName: "Mensual", coupon: d >= 8 ? { code: "SC-NICOLE-7Q3K", percent: 10, validUntil: "13 de diciembre" } : null, annualPresale: true });
+  const c = followUpCopy(d, { firstName: "Nicole", answers: base, planName: "Mensual", coupon: d >= 8 ? { code: "SC-NICOLE-7Q3K", percent: 10, validUntil: "13 de diciembre" } : null, hasPresale: true });
   assert.ok(c.subject && c.title && c.paragraphs.length && c.cta, `copy día ${d}`);
   if (d >= 8) assert.ok(c.paragraphs.join(" ").includes("SC-NICOLE-7Q3K"), `cupón en día ${d}`);
 }
@@ -48,7 +48,13 @@ console.log("follow-up rules OK");
 
 // Modo solo preventa: sin cupón desde el día 7.
 for (let d = 7; d <= 15; d++) {
-  const c = followUpCopy(d, { firstName: "Nicole", answers: base, planName: "Mensual", coupon: null, annualPresale: true, presaleOnly: { price: 297, regular: 397, until: "11 de enero" } });
-  assert.ok(c.paragraphs.join(" ").includes("$297") && !c.paragraphs.join(" ").includes("SC-"), `preventa día ${d}`);
+  const c = followUpCopy(d, { firstName: "Nicole", answers: base, planName: "Mensual", coupon: null, hasPresale: true, presaleOnly: { offers: [
+    { name: "Trimestral", price: 97, regularPrice: 111 },
+    { name: "Semestral", price: 177, regularPrice: 246 },
+    { name: "Anual VIP", price: 297, regularPrice: 397 },
+  ], until: "11 de enero" } });
+  const message = c.paragraphs.join(" ");
+  for (const label of ["$97", "$111", "$177", "$246", "$297", "$397", "11 de enero"]) assert.ok(message.includes(label));
+  assert.ok(!message.includes("SC-"), `preventa día ${d}`);
 }
 console.log("presale-only copy OK");

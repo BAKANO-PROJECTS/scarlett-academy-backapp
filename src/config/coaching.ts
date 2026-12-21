@@ -4,24 +4,28 @@
  * Fuente: "Formulario de ingreso — Asesorías online" y "Planes de suscripción" (nov 2026).
  */
 
-export type CoachingPlanId = "monthly" | "semester" | "annual";
+export type CoachingPlanId = "monthly" | "quarterly" | "semester" | "annual";
 
 export const COACHING_PLANS: Record<CoachingPlanId, { name: string; months: number; defaultPrice: number }> = {
   monthly: { name: "Mensual", months: 1, defaultPrice: 37 },
+  quarterly: { name: "Trimestral", months: 3, defaultPrice: 111 },
   semester: { name: "Semestral", months: 6, defaultPrice: 246 },
   annual: { name: "Anual VIP", months: 12, defaultPrice: 397 },
 };
 
-/** Preventa por defecto: anual a $297 hasta el 11 de enero. Editable desde el admin. */
+/** El acceso se activa tras el pago. Los meses de preventa se cuentan desde el lanzamiento. */
+export const COACHING_LAUNCH = "2027-01-11T00:00:00-05:00";
+
+/** Último instante incluido, en hora de Ecuador continental. */
 export const DEFAULT_PRESALE = {
-  deadline: "2027-01-11T23:59:59-05:00",
-  prices: { annual: 297 } as Partial<Record<CoachingPlanId, number>>,
+  deadline: "2027-01-11T23:59:59.999-05:00",
+  prices: { quarterly: 97, semester: 177, annual: 297 } as Partial<Record<CoachingPlanId, number>>,
   /** Mientras dure la preventa, solo se venden los planes que están en preventa. */
   onlyPresale: true,
 };
 
 /** Versión de los términos de /terminos que acepta la clienta al pagar. */
-export const TERMS_VERSION = "2026-12-06";
+export const TERMS_VERSION = "2026-12-21";
 
 export const OPTIONS = {
   goal: ["fat_loss", "muscle", "both", "strength"],

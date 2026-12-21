@@ -24,7 +24,7 @@ export async function sendDirectWelcome(payment: IPayment, user: IUser, state?: 
   if (!user.accessUntil || user.accessUntil <= new Date()) throw new CustomError("El acceso ya venció", 409);
   const setup = user.resetToken && user.resetTokenExpires && user.resetTokenExpires > new Date();
   await sendCoachingWelcomeEmail({
-    to: user.email, name: user.name, plan: COACHING_PLANS.annual.name,
+    to: user.email, name: user.name, plan: payment.plan === "reto" ? "Reto" : COACHING_PLANS[payment.plan].name,
     loginUrl: SITE + "/login", accessUntil: user.accessUntil, password: null,
     direct: {
       ...(state ?? await directState(payment)),

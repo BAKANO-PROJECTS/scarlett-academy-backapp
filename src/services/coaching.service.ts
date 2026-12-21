@@ -85,7 +85,7 @@ export async function unsubscribe(intakeId: string, token: unknown) {
   }
 }
 
-export async function checkout(intakeId: string, planInput: unknown, acceptedTerms: unknown, origin?: string, couponInput?: unknown, acceptedRecurring?: unknown, ip?: string, trial = false) {
+export async function checkout(intakeId: string, planInput: unknown, acceptedTerms: unknown, origin?: string, couponInput?: unknown, acceptedRecurring?: unknown, ip?: string, trial = false, expectedPrice?: unknown) {
   if (!Types.ObjectId.isValid(intakeId)) throw new CustomError("Formulario no encontrado", 404);
   if (!PLAN_IDS.includes(planInput as CoachingPlanId)) throw new CustomError("Plan inválido", 400);
   const plan = planInput as CoachingPlanId;
@@ -107,9 +107,14 @@ export async function checkout(intakeId: string, planInput: unknown, acceptedTer
   const { plans, trialDays } = await listPlans();
   const selected = plans.find((p) => p.id === plan);
   if (!selected?.available) {
-    throw new CustomError("Por ahora solo está disponible la preventa del Anual VIP", 400);
+    throw new CustomError("Este plan no está disponible. Elige otro plan.", 400);
   }
   const { amount, discounted } = priceWithCoupon(selected, coupon?.percent ?? null);
+  // Las pestañas antiguas de la preventa anual no enviaban expectedPrice.
+  const legacyAnnual = expectedPrice === undefined && selected.isPresale && plan === "annual" && amount === 297;
+  if (!legacyAnnual && expectedPrice !== amount) {
+    throw new CustomError("La oferta cambió. Actualiza el precio antes de continuar.", 409);
+  }
   if (trial) {
     if (!trialDays) throw new CustomError("La preventa requiere el pago completo. Actualiza la página para continuar.", 409);
     // Una prueba por persona: el correo es lo que la identifica.
@@ -136,7 +141,7 @@ export async function checkout(intakeId: string, planInput: unknown, acceptedTer
           plan,
           amount,
           accessMonths: COACHING_PLANS[plan].months,
-          isPresale: false,
+          isPresale: selected.isPresale,
           reference: `${planRef} - Scarlett Cordova`,
         },
   );

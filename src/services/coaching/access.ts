@@ -2,21 +2,17 @@ import { User, type IUser } from "../../models/User";
 import type { IPayment } from "../../models/Payment";
 import { CoachingIntake, type ICoachingIntake } from "../../models/CoachingIntake";
 import { resolveFrontendUrl } from "../../config/environments";
-import { COACHING_PLANS, type CoachingPlanId } from "../../config/coaching";
+import { COACHING_LAUNCH, COACHING_PLANS, type CoachingPlanId } from "../../config/coaching";
 import { TRIAL_DAYS } from "../../config/trial";
+import { addMonths } from "../subscription/helpers";
 import { sendMilestone, sendPurchaseEvent } from "../metaPixel.service";
 import { ensurePlanForIntake } from "../trainingPlan.service";
 import { sendCoachingIntakePaidEmail, sendCoachingWelcomeEmail } from "../../helpers/email.helper";
 
-function addMonths(date: Date, months: number): Date {
-  const result = new Date(date);
-  result.setMonth(result.getMonth() + months);
-  return result;
-}
-
-export function applyCoachingAccess(user: IUser, payment: IPayment) {
-  const now = new Date();
-  const base = user.accessUntil && user.accessUntil > now ? user.accessUntil : now;
+export function applyCoachingAccess(user: IUser, payment: IPayment, now = new Date()) {
+  // En preventa se puede entrar y llenar el cuestionario antes de que empiece el plazo.
+  const launch = payment.isPresale && !payment.isTrial ? Date.parse(COACHING_LAUNCH) : 0;
+  const base = new Date(Math.max(now.getTime(), user.accessUntil?.getTime() ?? 0, launch));
   // Prueba gratis: 7 días, no meses. El primer cobro real los extiende.
   user.accessUntil = payment.isTrial
     ? new Date(base.getTime() + TRIAL_DAYS * 86_400_000)

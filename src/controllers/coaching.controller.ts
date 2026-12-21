@@ -20,6 +20,7 @@ function requestOrigin(req: Request): string | undefined {
 
 export async function plans(_req: Request, res: Response, next: NextFunction) {
   try {
+    res.set("Cache-Control", "no-store");
     successResponse(res, await coachingService.listPlans(), "Coaching plans");
   } catch (error) {
     next(error);
@@ -57,7 +58,7 @@ export async function submit(req: Request, res: Response, next: NextFunction) {
 
 export async function checkout(req: Request, res: Response, next: NextFunction) {
   try {
-    const result = await coachingService.checkout(String(req.params.id), req.body?.plan, req.body?.acceptedTerms, requestOrigin(req), req.body?.coupon, req.body?.acceptedRecurring, clientIp(req), req.body?.trial === true);
+    const result = await coachingService.checkout(String(req.params.id), req.body?.plan, req.body?.acceptedTerms, requestOrigin(req), req.body?.coupon, req.body?.acceptedRecurring, clientIp(req), req.body?.trial === true, req.body?.expectedPrice);
     successResponse(res, result, "Coaching payment box prepared");
   } catch (error) {
     next(error);

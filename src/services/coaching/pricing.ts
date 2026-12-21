@@ -14,17 +14,24 @@ interface PriceSettings {
 
 async function getPriceSettings(): Promise<PriceSettings> {
   const stored = (await Setting.findOne({ key: PRICES_KEY }).lean())?.value as Partial<PriceSettings> | undefined;
+  // La configuración anterior solo tenía el anual. Reconocer esa campaña por su
+  // fecha y precios evita escribir en la base o reabrir planes ocultos por el admin.
+  const previous = stored?.presale;
+  const upgradeJanuaryLaunch = previous && stored?.regular?.quarterly === undefined &&
+    previous.onlyPresale !== false && previous.prices.annual === 297 &&
+    Object.keys(previous.prices).length === 1 &&
+    new Date(previous.deadline).getTime() === Date.parse("2027-01-11T23:59:59-05:00");
   return {
     regular: Object.fromEntries(
       PLAN_IDS.map((id) => [id, stored?.regular?.[id] ?? COACHING_PLANS[id].defaultPrice]),
     ) as Prices,
-    presale: stored?.presale ?? DEFAULT_PRESALE,
+    presale: upgradeJanuaryLaunch ? DEFAULT_PRESALE : previous ?? DEFAULT_PRESALE,
   };
 }
 
 function presaleActive(settings: PriceSettings, now = new Date()): boolean {
   const deadline = new Date(settings.presale.deadline);
-  return !Number.isNaN(deadline.getTime()) && now < deadline;
+  return !Number.isNaN(deadline.getTime()) && now <= deadline;
 }
 
 /** Precio que se cobra hoy: el de preventa si sigue vigente y el plan lo tiene. */
@@ -36,9 +43,9 @@ export async function getPrices(): Promise<Prices> {
   ) as Prices;
 }
 
-export async function listPlans() {
+export async function listPlans(now?: Date) {
   const settings = await getPriceSettings();
-  const active = presaleActive(settings);
+  const active = presaleActive(settings, now);
   return {
     // La preventa se paga en su totalidad al comprar.
     trialDays: active ? 0 : TRIAL_DAYS,
@@ -70,7 +77,7 @@ function price(value: unknown, label: string): number {
   return Math.round(n * 100) / 100;
 }
 
-/** body: { regular: {monthly, semester, annual}, presale: { deadline, prices: {plan?: number} } } */
+/** body: { regular: {monthly, quarterly, semester, annual}, presale: { deadline, prices: {plan?: number} } } */
 export async function updatePrices(input: unknown) {
   const body = (input ?? {}) as { regular?: Record<string, unknown>; presale?: { deadline?: unknown; prices?: Record<string, unknown>; onlyPresale?: unknown } };
   const regular = Object.fromEntries(

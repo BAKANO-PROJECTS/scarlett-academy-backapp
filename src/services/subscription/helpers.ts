@@ -12,12 +12,13 @@ export const COUNTRY_CODES: Record<string, string> = {
 
 export function addMonths(date: Date, months: number): Date {
   const result = new Date(date);
-  result.setMonth(result.getMonth() + months);
+  // El servidor puede estar en otra zona horaria. Evitar cambios por horario de verano.
+  result.setUTCMonth(result.getUTCMonth() + months);
   return result;
 }
 
 export const DAY = 24 * 60 * 60 * 1000;
-/** Aviso previo: 3 días para el mensual, 7 para semestral y anual. */
+/** Aviso previo: 3 días para mensual y trimestral, 7 para semestral y anual. */
 export const reminderLeadMs = (intervalMonths: number) => (intervalMonths >= 6 ? 7 : 3) * DAY;
 
 export function codingPassword(environment: PayphoneEnvironment): string | null {

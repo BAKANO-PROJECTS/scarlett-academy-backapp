@@ -1,7 +1,8 @@
 import { Schema, model, Document, Types } from "mongoose";
+import { COACHING_PLANS, type CoachingPlanId } from "../config/coaching";
 
-/** "reto" es el plan vigente (pago único, 3 meses). monthly/annual quedan por histórico. */
-export type PaymentPlan = "reto" | "monthly" | "semester" | "annual";
+/** El reto es un producto independiente de las asesorías renovables. */
+export type PaymentPlan = "reto" | CoachingPlanId;
 
 /** La compra directa recoge los datos de facturación antes del cuestionario privado. */
 export interface CoachingCheckout {
@@ -60,7 +61,7 @@ const paymentSchema = new Schema<IPayment>(
     },
     plan: {
       type: String,
-      enum: ["reto", "monthly", "semester", "annual"],
+      enum: ["reto", ...Object.keys(COACHING_PLANS)],
       required: true,
       default: "reto",
     },

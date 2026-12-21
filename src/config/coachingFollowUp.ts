@@ -64,9 +64,9 @@ export interface FollowUpContext {
   answers: CoachingAnswers;
   planName: string;
   coupon: { code: string; percent: number; validUntil: string } | null;
-  annualPresale: boolean;
+  hasPresale: boolean;
   /** Modo "solo preventa": sin cupones, los correos 7–15 empujan la preventa. */
-  presaleOnly?: { price: number; regular: number; until: string } | null;
+  presaleOnly?: { offers: { name: string; price: number; regularPrice: number }[]; until: string } | null;
 }
 
 export interface FollowUpCopy {
@@ -77,20 +77,21 @@ export interface FollowUpCopy {
 }
 
 function presaleCopy(day: number, n: string, goal: string, p: NonNullable<FollowUpContext["presaleOnly"]>): FollowUpCopy {
-  const save = p.regular - p.price;
-  const line = `El Anual VIP está a <strong>$${p.price}</strong> hasta el ${p.until}. Después vuelve a $${p.regular}: si esperas, pagas $${save} más.`;
-  const copies: Record<number, FollowUpCopy> = {
-    7: { subject: `${n}, la preventa termina el ${p.until}`, title: "La preventa tiene fecha", paragraphs: [line, "Es la única forma de entrar ahora: los demás planes se abren después de la preventa."], cta: "Asegurar mi preventa" },
-    8: { subject: `Ahorras $${save} si entras ahora`, title: `$${save} menos, solo en preventa`, paragraphs: [line], cta: "Asegurar mi preventa" },
-    9: { subject: "Todo un año con Scarlett", title: "Lo que incluye tu año", paragraphs: ["Reunión personal con Scarlett cada 2 meses, acceso directo a ella, reunión grupal todos los meses y entrada gratis a sus eventos.", line], cta: "Quiero el Anual VIP" },
-    10: { subject: `Tu plan para ${goal} sigue guardado`, title: "Tu formulario sigue aquí", paragraphs: [`Seguimos guardando tus respuestas para ${goal}.`, line], cta: "Asegurar mi preventa" },
-    11: { subject: "Cupos limitados en el Anual VIP", title: "El anual tiene cupos", paragraphs: ["Cada alumna anual tiene reuniones personales con Scarlett, por eso el anual se vende con cupo limitado.", line], cta: "Asegurar mi cupo" },
-    12: { subject: "Mensual vs. anual: la cuenta", title: "Haz la cuenta", paragraphs: [`Pagando mes a mes, un año cuesta $444. En preventa, el Anual VIP cuesta $${p.price}: ahorras $${444 - p.price}.`, line], cta: "Asegurar mi preventa" },
-    13: { subject: "Scarlett, en vivo, todo el año", title: "Scarlett cerca", paragraphs: ["Reuniones grupales cada mes y, en el anual, reuniones personales y un canal directo con ella.", line], cta: "Quiero el Anual VIP" },
-    14: { subject: `${n}, quedan pocos días de preventa`, title: "Quedan pocos días", paragraphs: [line], cta: "Asegurar mi preventa" },
-    15: { subject: "Nuestro último correo", title: "Te esperamos", paragraphs: [line, "Este es nuestro último correo. Tu formulario sigue en scarlettcordova.com/asesorias."], cta: "Asegurar mi preventa" },
+  const prices = p.offers.map(o => `${o.name} <strong>$${o.price}</strong> (normal $${o.regularPrice})`).join(" · ");
+  const line = `La preventa termina el ${p.until}, al finalizar el día en Ecuador. Después aplican los precios normales para nuevas compras.`;
+  const copies: Record<number, [string, string]> = {
+    7: [`${n}, la preventa termina el ${p.until}`, "Elige cuánto tiempo quieres entrenar con Scarlett."],
+    8: ["Elige tu plan", "Estos son los importes completos que pagas al inscribirte."],
+    9: ["Así empieza tu asesoría", "Tu rutina se adapta a tu experiencia, tus objetivos y el equipo que tienes a mano."],
+    10: [`Tu plan para ${goal} sigue guardado`, "Ya tenemos tus respuestas. Solo falta elegir el plan."],
+    11: ["Tu rutina mes a mes", "La rutina evoluciona contigo según tus avances."],
+    12: ["Compara los precios de preventa", "Elige la duración que mejor te funcione."],
+    13: ["Entrena con Scarlett", "Puedes entrenar en casa o en el gimnasio."],
+    14: [`${n}, recuerda el ${p.until}`, "Esta es la fecha de cierre de la preventa."],
+    15: ["Nuestro último correo", "Tu formulario sigue guardado en scarlettcordova.com/asesorias."],
   };
-  return copies[day];
+  const [subject, intro] = copies[day];
+  return { subject, title: "Preventa de asesorías", paragraphs: [intro, prices, line], cta: "Elegir mi plan" };
 }
 
 /** Copy del día `day` (1..15). */
@@ -102,7 +103,7 @@ export function followUpCopy(day: number, c: FollowUpContext): FollowUpCopy {
   const days = DAYS[c.answers.days];
   const blocker = BLOCKER[c.answers.blocker];
   const couponLine = c.coupon
-    ? `Tu cupón <strong>${c.coupon.code}</strong> te da <strong>${c.coupon.percent}% de descuento</strong> y vence el ${c.coupon.validUntil}. Es único e intransferible: solo funciona con tu formulario.${c.annualPresale ? " El Anual VIP ya está en preventa, así que el cupón aplica al Mensual y al Semestral." : ""}`
+    ? `Tu cupón <strong>${c.coupon.code}</strong> te da <strong>${c.coupon.percent}% de descuento</strong> y vence el ${c.coupon.validUntil}. Es único e intransferible: solo funciona con tu formulario.${c.hasPresale ? " El cupón solo aplica a planes con precio normal." : ""}`
     : "";
   const days1to15: Record<number, FollowUpCopy> = {
     1: { subject: `${n}, tu plan ${c.planName} te está esperando`, title: "Tu plan está casi listo", paragraphs: [`Nos contaste que quieres ${goal}, entrenando ${place}, ${days} por semana.`, "Con eso Scarlett arma tu Fase 1. Solo falta que elijas tu plan."], cta: "Ver mi plan" },
@@ -117,7 +118,7 @@ export function followUpCopy(day: number, c: FollowUpContext): FollowUpCopy {
     10: { subject: "Qué incluye tu asesoría", title: "Lo que recibes", paragraphs: ["Tu plan por fases, armado con tus respuestas, en casa o en el gimnasio.", "Eventos exclusivos de Scarlett, descuentos en marcas aliadas y comunidad de alumnas.", couponLine], cta: "Usar mi cupón" },
     11: { subject: "Hoy vence tu descuento", title: "Último día de tu cupón", paragraphs: [couponLine, "Mañana te llega uno nuevo, pero este vence hoy."], cta: "Usar mi cupón hoy" },
     12: { subject: `${n}, subimos tu descuento a ${c.coupon?.percent ?? 15}%`, title: "Más descuento para ti", paragraphs: [couponLine, "Es el descuento más alto que vamos a darte."], cta: "Usar mi cupón" },
-    13: { subject: "Scarlett, en vivo", title: "Lo que viene con tu plan", paragraphs: ["Reuniones grupales con Scarlett, y en el anual reuniones personales y un canal directo con ella.", couponLine], cta: "Usar mi cupón" },
+    13: { subject: "Scarlett, en vivo", title: "Lo que viene con tu plan", paragraphs: ["Los planes semestral y anual incluyen reuniones grupales con Scarlett. El anual suma reuniones personales y acceso directo.", couponLine], cta: "Usar mi cupón" },
     14: { subject: "Quedan 2 días de tu descuento", title: "Quedan 2 días", paragraphs: [`Tu plan para ${goal}, entrenando ${place}, sigue guardado.`, couponLine], cta: "Usar mi cupón" },
     15: { subject: "Último día: tu descuento vence hoy", title: "Hoy es el último día", paragraphs: [couponLine, "Este es nuestro último correo. Si más adelante quieres empezar, tu formulario sigue en scarlettcordova.com/asesorias."], cta: "Usar mi cupón hoy" },
   };

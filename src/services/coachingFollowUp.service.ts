@@ -1,7 +1,6 @@
 import crypto from "crypto";
 import { User } from "../models/User";
 import { CoachingIntake, type ICoachingIntake } from "../models/CoachingIntake";
-import { COACHING_PLANS } from "../config/coaching";
 import { resolveFrontendUrl } from "../config/environments";
 import {
   FOLLOW_UP_DAYS,
@@ -54,12 +53,12 @@ export async function runDailyFollowUp(apiBaseUrl: string, now = new Date()) {
     email: { $in: candidates.map(i => i.basics.email) }, accessSource: "payment", accessUntil: { $gt: now },
   });
   activeEmails.forEach(email => paidEmails.add(email));
-  const { presale, plans } = await listPlans();
-  const annualPresale = presale.active && Boolean(presale.prices.annual);
-  const annual = plans.find((p) => p.id === "annual")!;
-  const presaleOnly = presale.onlyPresale && annual.isPresale
-    ? { price: annual.price, regular: annual.regularPrice, until: dateLabel(new Date(presale.deadline)) }
+  const { presale, plans } = await listPlans(now);
+  const offers = plans.filter(p => p.available && p.isPresale);
+  const presaleOnly = presale.onlyPresale
+    ? { offers, until: dateLabel(new Date(presale.deadline)) }
     : null;
+  if (!plans.some(p => p.available)) return { sent: 0, skipped: candidates.length, failed: 0 };
   const front = resolveFrontendUrl(process.env.FRONTEND_URL);
   const seen = new Set<string>();
   const result = { sent: 0, skipped: 0, failed: 0 };
@@ -79,9 +78,9 @@ export async function runDailyFollowUp(apiBaseUrl: string, now = new Date()) {
     const copy = followUpCopy(day, {
       firstName: intake.basics.name.trim().split(/\s+/)[0] || "",
       answers: intake.answers,
-      planName: COACHING_PLANS[intake.suggestedPlan].name,
+      planName: plans.find(p => p.id === intake.suggestedPlan && p.available)?.name ?? offers[0]?.name ?? "",
       coupon: coupon ? { code: coupon.code, percent: coupon.percent, validUntil: dateLabel(coupon.validUntil) } : null,
-      annualPresale,
+      hasPresale: offers.length > 0,
       presaleOnly,
     });
     const ctaUrl = `${front}/asesorias?f=${id}&t=${token}${coupon ? `&cupon=${coupon.code}` : ""}`;

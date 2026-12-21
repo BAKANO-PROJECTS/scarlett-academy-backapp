@@ -1,5 +1,5 @@
 import { Schema, model, Document, Types } from "mongoose";
-import type { CoachingAlert, CoachingAnswers, CoachingArchetype, CoachingPlanId } from "../config/coaching";
+import { COACHING_PLANS, type CoachingAlert, type CoachingAnswers, type CoachingArchetype, type CoachingPlanId } from "../config/coaching";
 
 export interface ICoachingIntake extends Document {
   basics: {
@@ -40,7 +40,7 @@ export interface ICoachingIntake extends Document {
   updatedAt: Date;
 }
 
-const plans = ["monthly", "semester", "annual"];
+const plans = Object.keys(COACHING_PLANS);
 
 const coachingIntakeSchema = new Schema<ICoachingIntake>(
   {

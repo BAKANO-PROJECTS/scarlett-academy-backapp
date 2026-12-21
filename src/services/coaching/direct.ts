@@ -1,4 +1,4 @@
-import { TERMS_VERSION, computeAlerts, computeArchetype, suggestPlan } from "../../config/coaching";
+import { COACHING_PLANS, TERMS_VERSION, computeAlerts, computeArchetype, suggestPlan } from "../../config/coaching";
 import { isOriginAllowed, resolveEnvironment } from "../../config/environments";
 import { TRIAL_DAYS, TRIAL_VERIFY_AMOUNT } from "../../config/trial";
 import { CustomError } from "../../errors/customError.error";
@@ -11,7 +11,7 @@ import { COUNTRY_CODES } from "../subscription/helpers";
 import { ensurePlanForIntake } from "../trainingPlan.service";
 import { notifyPaidIntake } from "./access";
 import { parseAnswers, parseBasics } from "./intakeForm";
-import { listPlans } from "./pricing";
+import { listPlans, PLAN_IDS } from "./pricing";
 
 function field(value: unknown, label: string, max = 120) {
   if (typeof value !== "string" || !value.trim() || value.trim().length > max || /[\r\n]/.test(value)) {
@@ -23,7 +23,7 @@ function field(value: unknown, label: string, max = 120) {
 /** La oferta y su importe se verifican antes de crear el pago, sin inventar respuestas. */
 export async function checkoutDirect(body: unknown, requestOrigin?: string, ip?: string) {
   const b = (body ?? {}) as Record<string, unknown>;
-  if (b.plan !== "annual" || typeof b.trial !== "boolean") throw new CustomError("Opción de pago inválida", 400);
+  if (typeof b.plan !== "string" || !Object.hasOwn(COACHING_PLANS, b.plan) || typeof b.trial !== "boolean") throw new CustomError("Opción de pago inválida", 400);
   if (b.acceptedTerms !== true || b.acceptedRecurring !== true) {
     throw new CustomError("Acepta los términos y la renovación automática para pagar", 400);
   }
@@ -52,7 +52,7 @@ export async function checkoutDirect(body: unknown, requestOrigin?: string, ip?:
   if (b.trial && !trialDays) {
     throw new CustomError("La preventa requiere el pago completo. Actualiza la página para continuar.", 409);
   }
-  const plan = plans.find(p => p.id === "annual");
+  const plan = plans.find(p => p.id === b.plan);
   if (!plan?.available || plan.price !== b.expectedPrice || !Number.isFinite(plan.price) || plan.price <= 0) {
     throw new CustomError("La oferta cambió. Actualiza el precio antes de continuar.", 409);
   }
@@ -62,7 +62,7 @@ export async function checkoutDirect(body: unknown, requestOrigin?: string, ip?:
       (existing.accessUntil ? existing.accessUntil > now : existing.subscriptionStatus === "active"))) {
     throw new CustomError("Revisa tu acceso en Mi cuenta antes de volver a pagar.", 409);
   }
-  if (b.trial && existing?.trialUsedAt) throw new CustomError("Ya usaste tu prueba. Puedes elegir el pago anual.", 400);
+  if (b.trial && existing?.trialUsedAt) throw new CustomError("Ya usaste tu prueba. Puedes pagar tu plan directamente.", 400);
 
   const [first, ...rest] = name.split(/\s+/);
   const { userId: _userId, ...box } = await prepareRetoPaymentBox(
@@ -74,7 +74,7 @@ export async function checkoutDirect(body: unknown, requestOrigin?: string, ip?:
       accessMonths: b.trial ? 0 : plan.months,
       trialPriceCents: b.trial ? Math.round(plan.price * 100) : undefined,
       isPresale: plan.isPresale,
-      reference: b.trial ? `Verificacion - prueba ${TRIAL_DAYS} dias Asesoria Anual VIP` : "Asesoria Anual VIP - Scarlett Cordova",
+      reference: b.trial ? `Verificacion - prueba ${TRIAL_DAYS} dias Asesoria ${plan.name}` : `Asesoria ${plan.name} - Scarlett Cordova`,
       coachingCheckout: {
         basics: { name, city, country },
         termsAcceptedAt: now,
@@ -90,8 +90,8 @@ export async function checkoutDirect(body: unknown, requestOrigin?: string, ip?:
 /** Los cobros de renovación no llevan coachingCheckout ni generan otra evaluación. */
 function latestDirectPayment(userId: string) {
   return Payment.findOne({
-    user: userId, status: "approved", plan: "annual", "coachingCheckout.termsAcceptedAt": { $exists: true },
-  }).sort({ createdAt: -1 }).select("user clientTransactionId environment coachingCheckout updatedAt").lean();
+    user: userId, status: "approved", plan: { $in: PLAN_IDS }, "coachingCheckout.termsAcceptedAt": { $exists: true },
+  }).sort({ createdAt: -1 }).select("user plan clientTransactionId environment coachingCheckout updatedAt").lean();
 }
 
 export async function pendingIntake(userId: string, email: string, accessUntil: Date | null) {
@@ -119,7 +119,7 @@ export async function completePaidIntake(userId: string, body: unknown) {
   try {
     // Reutilizar el _id del pago aprovecha la unicidad nativa, incluso con dos pestañas.
     intake = await CoachingIntake.create({
-      ...key, ...consent, status: "paid", paidAt: payment.updatedAt, chosenPlan: "annual",
+      ...key, ...consent, status: "paid", paidAt: payment.updatedAt, chosenPlan: payment.plan,
       basics, answers, alerts: computeAlerts(answers), suggestedPlan: suggestPlan(answers),
       archetype: computeArchetype(answers, basics.age),
     });

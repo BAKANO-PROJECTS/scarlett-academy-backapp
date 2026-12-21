@@ -1,21 +1,14 @@
 import "dotenv/config";
 import { dbConnect } from "../config/mongo";
-import { Payment } from "../models/Payment";
+import { COACHING_LAUNCH, COACHING_PLANS } from "../config/coaching";
+import { Payment, type PaymentPlan } from "../models/Payment";
 import { ManualPayment } from "../models/ManualPayment";
 import { User } from "../models/User";
+import { addMonths } from "../services/subscription/helpers";
 import { ACCESS_MONTHS } from "../config/pricing";
 
-function addMonths(date: Date, months: number): Date {
-  const result = new Date(date);
-  result.setMonth(result.getMonth() + months);
-  return result;
-}
-
-function planMonths(plan: "reto" | "monthly" | "semester" | "annual"): number {
-  if (plan === "semester") return 6;
-  if (plan === "annual") return 12;
-  if (plan === "monthly") return 1;
-  return ACCESS_MONTHS;
+function planMonths(plan: PaymentPlan): number {
+  return plan === "reto" ? ACCESS_MONTHS : COACHING_PLANS[plan].months;
 }
 
 async function main() {
@@ -42,13 +35,14 @@ async function main() {
       .lean(),
   ]);
 
-  type PaymentLike = { plan: "reto" | "monthly" | "semester" | "annual"; date: Date };
+  type PaymentLike = { plan: PaymentPlan; date: Date; isPresale?: boolean };
 
   const candidates: PaymentLike[] = [];
   if (latestPayphone) {
     candidates.push({
       plan: latestPayphone.plan,
       date: new Date(latestPayphone.updatedAt),
+      isPresale: latestPayphone.isPresale,
     });
   }
   if (latestManual) {
@@ -66,7 +60,9 @@ async function main() {
   candidates.sort((a, b) => b.date.getTime() - a.date.getTime());
   const latest = candidates[0];
 
-  const newAccessUntil = addMonths(latest.date, planMonths(latest.plan));
+  const base = latest.isPresale && latest.plan !== "reto" && latest.date < new Date(COACHING_LAUNCH)
+    ? new Date(COACHING_LAUNCH) : latest.date;
+  const newAccessUntil = addMonths(base, planMonths(latest.plan));
 
   console.log("Usuario:", user.email);
   console.log("Plan usado:", latest.plan);
