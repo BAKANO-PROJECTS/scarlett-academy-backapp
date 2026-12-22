@@ -20,7 +20,7 @@ export function createApp() {
   const app = express();
 
   app.use(cors(corsOptions));
-  app.use("/api/coaching/conversion", express.json({ limit: "512b" }));
+  app.use(["/api/coaching/conversion", "/api/coaching/reminders"], express.json({ limit: "512b" }));
   app.use(express.json({ limit: "50mb" }));
 
   app.get("/", (_req, res) => {
