@@ -14,6 +14,10 @@
   ],
   "crons": [
     {
+      "path": "/api/coaching/reminders/dispatch",
+      "schedule": "*/5 * * * *"
+    },
+    {
       "path": "/api/cron/coaching-follow-up",
       "schedule": "0 14 * * *"
     },
