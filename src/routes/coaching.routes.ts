@@ -1,3 +1,4 @@
+import * as reminders from "../controllers/presaleReminders.controller";
 import * as conversionController from "../controllers/conversion.controller";
 import { Router } from "express";
 import * as coachingController from "../controllers/coaching.controller";
@@ -5,6 +6,10 @@ import { authMiddleware } from "../middlewares/auth.middleware";
 
 const router = Router();
 
+router.post("/reminders", reminders.request);
+router.get("/reminders/baja", reminders.unsubscribe);
+router.post("/reminders/baja", reminders.unsubscribe);
+router.get("/reminders/dispatch", reminders.dispatch);
 router.post("/conversion", conversionController.record);
 
 router.get("/plans", coachingController.plans);
