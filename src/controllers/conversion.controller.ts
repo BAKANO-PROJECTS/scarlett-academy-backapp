@@ -1,3 +1,4 @@
+import { reminderSummary } from "../services/presaleReminders.service";
 import type { Request, Response } from "express";
 import { recordEvent, summary, validEvent } from "../services/conversion.service";
 
@@ -38,7 +39,8 @@ export async function record(req: Request, res: Response) {
 export async function adminSummary(_req: Request, res: Response) {
   res.set("Cache-Control", "no-store");
   try {
-    res.json({ data: await summary() });
+    const [report, reminders] = await Promise.all([summary(), reminderSummary()]);
+    res.json({ data: { ...report, reminders } });
   } catch {
     res.sendStatus(503);
   }
