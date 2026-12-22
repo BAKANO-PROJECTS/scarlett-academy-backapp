@@ -3,13 +3,8 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { randomUUID, randomBytes } = require("node:crypto");
-const { mkdtemp, rm } = require("node:fs/promises");
-const { tmpdir } = require("node:os");
-const { join } = require("node:path");
-const { spawn } = require("node:child_process");
 const { once } = require("node:events");
-const { createInterface } = require("node:readline");
-const mongoose = require("mongoose");
+const { isolatedMongo } = require("./isolated-mongo.cjs");
 const { createApp } = require("../dist/app");
 const { recordEvent, summary, trackCheckout, trackPurchase } = require("../dist/services/conversion.service");
 const { ConversionVisit, ConversionReview } = require("../dist/models/Conversion");
@@ -45,29 +40,10 @@ test("preview, QA, privacy, invalid events and unauthenticated admin requests ne
   assert.equal((await fetch(url + "/health")).status, 503);
 });
 
-async function isolatedMongo(t) {
-  const dir = await mkdtemp(join(tmpdir(), "academy-conversion-"));
-  const child = spawn(process.env.MONGOD_BINARY,
-    ["--dbpath", dir, "--bind_ip", "127.0.0.1", "--port", "0", "--nounixsocket"], { stdio: ["ignore", "pipe", "ignore"] });
-  t.after(async () => {
-    await mongoose.disconnect();
-    if (child.exitCode === null && child.kill()) await once(child, "exit");
-    await rm(dir, { recursive: true });
-  });
-  for await (const line of createInterface({ input: child.stdout })) {
-    if (!line.includes("Waiting for connections")) continue;
-    const { port } = JSON.parse(line).attr;
-    await mongoose.connect(`mongodb://127.0.0.1:${port}/isolated_conversion_test`);
-    await Promise.all([ConversionVisit.init(), ConversionReview.init()]);
-    return;
-  }
-  throw Error("MongoDB did not start");
-}
-
 test("atomic review, anonymous attribution, repeat checkouts, separate offers and intervals", {
   skip: !process.env.MONGOD_BINARY, timeout: 30000,
 }, async t => {
-  await isolatedMongo(t);
+  await isolatedMongo(t, [ConversionVisit, ConversionReview]);
   const url = await api(t);
   process.env.VERCEL_ENV = "production";
   const pending = [];
