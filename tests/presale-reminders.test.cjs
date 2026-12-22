@@ -1,0 +1,134 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { randomBytes } = require("node:crypto");
+const { once } = require("node:events");
+const { createApp } = require("../dist/app");
+const { isolatedMongo } = require("./isolated-mongo.cjs");
+const { PresaleReminder, reminderId } = require("../dist/models/PresaleReminder");
+const { CoachingIntake } = require("../dist/models/CoachingIntake");
+const { Payment } = require("../dist/models/Payment");
+const { User } = require("../dist/models/User");
+const { HOUR, nextReminder, reminderMessage } = require("../dist/config/presaleReminders");
+const { listPlans } = require("../dist/services/coaching/pricing");
+const { Setting } = require("../dist/models/Setting");
+const { parseRequest, requestReminders, dispatchReminders, notePurchase, reminderSummary } =
+  require("../dist/services/presaleReminders.service");
+const client = require("../dist/helpers/email/client");
+
+const opening = new Date("2027-01-11T05:00:00Z");
+const end = +opening + 24 * HOUR - 1;
+const first = new Date("2026-12-23T17:00:00Z");
+const request = { email: "Lead@Example.invalid ", source: "checkout", consent: true, plan: "quarterly" };
+const headers = { origin: "https://scarlettcordova.com", "content-type": "application/json" };
+
+test("una solicitud requiere acción expresa, origen compatible y correo individual", async t => {
+  for (const invalid of [{ consent: false }, { consent: "true" }, { plan: "monthly" },
+    { plan: "reto" }, { source: "plans" }, { email: ["a@b.ec"] }, { email: "name@example.org,other@example.org" }]) {
+    assert.throws(() => parseRequest({ ...request, ...invalid }), { status: 400 });
+  }
+  assert.equal(parseRequest(request).email, "lead@example.invalid");
+  const { server } = createApp();
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(() => server.close());
+  const url = "http://127.0.0.1:" + server.address().port + "/api/coaching/reminders";
+  const submit = () => fetch(url, { method: "POST", headers, body: JSON.stringify(request) });
+  process.env.VERCEL_ENV = "preview";
+  assert.equal((await submit()).status, 403);
+  process.env.VERCEL_ENV = "production";
+  assert.equal((await fetch(url + "/dispatch")).status, 401);
+  assert.equal((await fetch(url + "/baja?t=invalido")).status, 404);
+  assert.equal((await fetch(url, { method: "POST", headers, body: JSON.stringify({ ...request, consent: false }) })).status, 400);
+});
+
+test("cinco hitos como máximo, con 12 h entre envíos hasta el último minuto de preventa", async t => {
+  for (let h = 0; h <= 600; h++) {
+    const consentAt = new Date(end - h * HOUR);
+    let sent = consentAt;
+    let step = 1;
+    for (;;) {
+      const next = nextReminder({ consentAt, step }, sent, end);
+      if (!next) break;
+      assert.ok(next.step > step && next.step <= 5);
+      assert.ok(next.at - sent >= 12 * HOUR && next.at < end);
+      sent = new Date(next.at);
+      step = next.step;
+    }
+    if (h < 18) assert.equal(step, 1);
+    if (h > 160) assert.equal(step, 5);
+  }
+  t.mock.method(Setting, "findOne", () => ({ lean: async () => null }));
+  const catalog = await listPlans(first);
+  const notice = reminderMessage({ step: 1 }, catalog, first, end);
+  assert.ok(notice.ctaUrl.endsWith("#precios"));
+  assert.match(notice.copy.paragraphs.join(" "), /97.*177.*297.*11 de enero/);
+  assert.match(reminderMessage({ step: 5 }, catalog, opening, end).copy.paragraphs.join(" "), /se aprueba el pago/);
+});
+
+test("captura y envíos con Mongo aislado y proveedor simulado", {
+  skip: !process.env.MONGOD_BINARY, timeout: 30000,
+}, async t => {
+  await isolatedMongo(t, [PresaleReminder, CoachingIntake, User, Payment]);
+  process.env.VERCEL_ENV = "production";
+  process.env.CRON_SECRET = randomBytes(32).toString("hex");
+  process.env.RESEND_API_KEY = randomBytes(16).toString("hex");
+  process.env.RESEND_FROM_EMAIL = "test@example.invalid";
+  const sent = [], keys = [];
+  let fail = false;
+  t.mock.method(client, "getResend", () => ({ emails: { send: async (mail, options) => {
+    keys.push(options.idempotencyKey);
+    if (fail) return { error: { message: "simulado" } };
+    sent.push(mail);
+    return { error: null };
+  } } }));
+  t.mock.timers.enable({ apis: ["Date"], now: +first });
+  const { server } = createApp();
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(() => server.close());
+  const url = "http://127.0.0.1:" + server.address().port + "/api/coaching/reminders";
+  const submit = body => fetch(url, { method: "POST", headers, body: JSON.stringify(body) });
+  const results = await Promise.all(Array.from({ length: 6 }, () => submit(request)));
+  assert.deepEqual(results.map(r => r.status), Array(6).fill(202));
+  assert.equal(await PresaleReminder.countDocuments(), 1);
+  const dispatch = () => fetch(url + "/dispatch", { headers: { authorization: "Bearer " + process.env.CRON_SECRET } });
+  await Promise.all([dispatch(), dispatch()]);
+  assert.equal(sent.length, 1);
+  assert.match(sent[0].html, /asesorias\?comprar=quarterly/);
+  assert.match(sent[0].html, /\$97/);
+  assert.doesNotMatch(sent[0].html, /\$297/);
+  assert.ok(!sent[0].html.includes(sent[0].to));
+  const baja = new URL(sent[0].headers["List-Unsubscribe"].slice(1, -1));
+  assert.equal(sent[0].headers["List-Unsubscribe-Post"], "List-Unsubscribe=One-Click");
+  for (const time of [+first + 24 * HOUR, +first + 72 * HOUR, end + 1 - 36 * HOUR, end + 1 - 6 * HOUR]) {
+    await dispatchReminders(() => new Date(time));
+  }
+  assert.equal(sent.length, 5);
+  assert.equal(new Set(keys).size, 5);
+  assert.equal((await reminderSummary()).active, 0);
+  assert.equal((await fetch(url + "/baja" + baja.search, { method: "POST" })).status, 200);
+
+  const again = { ...request, email: "other@example.invalid" };
+  assert.equal((await submit(again)).status, 202);
+  const lead = await PresaleReminder.findById(reminderId(again.email));
+  assert.equal((await fetch(url + "/baja?t=" + lead.token)).status, 200);
+  await submit(again);
+  await requestReminders({ ...request, email: "buyer@example.invalid" }, "local", first);
+  await notePurchase("buyer@example.invalid", first);
+  await requestReminders({ ...request, email: "paid@example.invalid" }, "local", first);
+  await User.collection.insertOne({ email: "paid@example.invalid", accessUntil: opening });
+  await requestReminders({ ...request, email: "old@example.invalid" }, "local", first);
+  await CoachingIntake.collection.insertOne({ basics: { email: "old@example.invalid" }, followUp: { unsubscribedAt: first } });
+  await dispatchReminders(() => first);
+  assert.equal(sent.length, 5);
+  assert.deepEqual(await reminderSummary(first), { requested: 5, sent: 5, active: 0, unsubscribed: 2, failed: 0, purchased: 1 });
+
+  await requestReminders({ ...request, email: "retry@example.invalid" }, "local", first);
+  fail = true;
+  assert.equal((await dispatchReminders(() => first)).failed, 1);
+  fail = false;
+  assert.equal((await dispatchReminders(() => new Date(+first + HOUR))).sent, 1);
+  assert.equal(keys.at(-1), keys.at(-2));
+  await assert.rejects(requestReminders(request, "local", new Date(end + 1)), { status: 409 });
+  assert.equal((await dispatchReminders(() => new Date(end + 1))).sent, 0);
+});
