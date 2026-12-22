@@ -1,3 +1,4 @@
+import { PresaleReminder } from "../models/PresaleReminder";
 import crypto from "crypto";
 import { User } from "../models/User";
 import { CoachingIntake, type ICoachingIntake } from "../models/CoachingIntake";
@@ -45,14 +46,18 @@ export async function runDailyFollowUp(apiBaseUrl: string, now = new Date()) {
     "followUp.unsubscribedAt": null,
   }).sort({ createdAt: -1 });
 
-  const paidEmails = new Set(
+  const skipEmails = new Set(
     (await CoachingIntake.distinct("basics.email", { status: "paid" })) as string[],
   );
   // La compra directa puede estar aprobada aun cuando falta el cuestionario.
-  const activeEmails = await User.distinct("email", {
-    email: { $in: candidates.map(i => i.basics.email) }, accessSource: "payment", accessUntil: { $gt: now },
-  });
-  activeEmails.forEach(email => paidEmails.add(email));
+  const emails = { $in: candidates.map(i => i.basics.email) };
+  // No solapar con avisos de preventa ni reactivar una baja por otro formulario.
+  const [active, reminders, unsubscribed] = await Promise.all([
+    User.distinct("email", { email: emails, accessSource: "payment", accessUntil: { $gt: now } }),
+    PresaleReminder.distinct("email", { email: emails }),
+    CoachingIntake.distinct("basics.email", { "basics.email": emails, "followUp.unsubscribedAt": { $ne: null } }),
+  ]);
+  for (const email of [...active, ...reminders, ...unsubscribed]) skipEmails.add(email);
   const { presale, plans } = await listPlans(now);
   const offers = plans.filter(p => p.available && p.isPresale);
   const presaleOnly = presale.onlyPresale
@@ -65,7 +70,7 @@ export async function runDailyFollowUp(apiBaseUrl: string, now = new Date()) {
 
   for (const intake of candidates) {
     const email = intake.basics.email;
-    if (seen.has(email) || paidEmails.has(email)) { result.skipped++; continue; }
+    if (seen.has(email) || skipEmails.has(email)) { result.skipped++; continue; }
     seen.add(email);
 
     const day = followUpDay(intake.createdAt, now);
