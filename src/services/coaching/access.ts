@@ -1,3 +1,4 @@
+import { notePurchase } from "../presaleReminders.service";
 import { User, type IUser } from "../../models/User";
 import type { IPayment } from "../../models/Payment";
 import { CoachingIntake, type ICoachingIntake } from "../../models/CoachingIntake";
@@ -29,6 +30,9 @@ export async function trackCoachingAccess(user: IUser, payment: IPayment) {
     if (payment.isTrial) {
       await sendMilestone("StartTrial", payment.clientTransactionId, user.email, path);
     } else {
+      if (process.env.VERCEL_ENV === "production" && payment.isPresale) {
+        await notePurchase(user.email).catch(() => console.warn("[Preventa] No se registró la conversión"));
+      }
       await sendPurchaseEvent({
         email: user.email, value: payment.amount, currency: payment.currency || "USD",
         eventId: payment.clientTransactionId, contentName: "Asesoría " + payment.plan,
