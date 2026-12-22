@@ -166,6 +166,7 @@ export async function sendCoachingFollowUpEmail(input: {
   ctaUrl: string;
   unsubscribeUrl: string;
   day: number;
+  idempotencyKey?: string;
 }): Promise<void> {
   // Rota la foto para que cada día se vea distinto.
   const photos = ["sk-13", "sk-15", "sk-16", "sk-14"];
@@ -201,9 +202,9 @@ export async function sendCoachingFollowUpEmail(input: {
         </tr></table>
       </td></tr>
     </table>
-    <p style="margin:16px 0 0;font:12px/1.6 Arial,sans-serif;color:#7A6A5D;">Recibes este correo porque llenaste el formulario de asesorías en scarlettcordova.com.<br><a href="${escapeHtml(input.unsubscribeUrl)}" style="color:#7A6A5D;">No quiero recibir más correos</a></p>
+    <p style="margin:16px 0 0;font:12px/1.6 Arial,sans-serif;color:#7A6A5D;">${input.idempotencyKey ? "Pediste avisos de preventa de Scarlett Academy en scarlettcordova.com." : "Recibes este correo porque llenaste el formulario de asesorías en scarlettcordova.com."}<br><a href="${escapeHtml(input.unsubscribeUrl)}" style="color:#7A6A5D;">No quiero recibir más correos</a></p>
   </td></tr></table>
 </body></html>`,
-  });
+  }, input.idempotencyKey ? { idempotencyKey: input.idempotencyKey } : undefined);
   if (error) throw new Error(error.message);
 }
