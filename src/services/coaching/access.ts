@@ -27,13 +27,15 @@ export async function trackCoachingAccess(user: IUser, payment: IPayment) {
   const path = payment.coachingCheckout ? "/" : "/asesorias";
   // El $1 de verificación no es una venta: la compra se mide en el primer cobro.
   if (payment.environment === "prod") {
+    if (process.env.VERCEL_ENV === "production" && payment.isPresale && !payment.isTrial) {
+      await notePurchase(user.email).catch(() => console.warn("[Preventa] No se registró la conversión"));
+    }
+    if (payment.coachingCheckout?.measureMeta === false) return;
     if (payment.isTrial) {
       await sendMilestone("StartTrial", payment.clientTransactionId, user.email, path);
     } else {
-      if (process.env.VERCEL_ENV === "production" && payment.isPresale) {
-        await notePurchase(user.email).catch(() => console.warn("[Preventa] No se registró la conversión"));
-      }
       await sendPurchaseEvent({
+        planId: payment.plan,
         email: user.email, value: payment.amount, currency: payment.currency || "USD",
         eventId: payment.clientTransactionId, contentName: "Asesoría " + payment.plan,
         eventSourceUrl: "https://scarlettcordova.com" + path,

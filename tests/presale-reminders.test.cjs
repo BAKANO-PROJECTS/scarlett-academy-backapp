@@ -19,7 +19,7 @@ const opening = new Date("2027-01-11T05:00:00Z");
 const end = +opening + 24 * HOUR - 1;
 const first = new Date("2026-12-23T17:00:00Z");
 const request = { email: "Lead@Example.invalid ", source: "checkout", consent: true, plan: "quarterly" };
-const headers = { origin: "https://scarlettcordova.com", "content-type": "application/json" };
+const headers = { "x-qa": "1", origin: "https://scarlettcordova.com", "content-type": "application/json" };
 
 test("una solicitud requiere acción expresa, origen compatible y correo individual", async t => {
   for (const invalid of [{ consent: false }, { consent: "true" }, { plan: "monthly" },

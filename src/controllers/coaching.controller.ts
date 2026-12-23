@@ -1,3 +1,4 @@
+import { measureCheckout } from "../services/academyMeta.service";
 import { canMeasure } from "./conversion.controller";
 import { trackCheckout } from "../services/conversion.service";
 import { Request, Response, NextFunction } from "express";
@@ -31,11 +32,14 @@ export async function plans(_req: Request, res: Response, next: NextFunction) {
 
 export async function checkoutDirect(req: Request, res: Response, next: NextFunction) {
   try {
-    const box = await coachingService.checkoutDirect(req.body, requestOrigin(req), clientIp(req));
+    const measure = canMeasure(req) && req.body?.measurement !== false;
+    const box = await coachingService.checkoutDirect(req.body, requestOrigin(req), clientIp(req), measure);
     if (req.body?.trial === false && box.environment === "prod" && canMeasure(req)) {
       trackCheckout(req.body.visitId, box.clientTransactionId, box.isPresale);
     }
-    successResponse(res, box, "Pago preparado");
+    const metaCheckoutId = measure && box.environment === "prod" && !req.body.trial
+      ? measureCheckout(req, req.body.plan, box.displayAmount, box.isNewUser ? box.email : undefined) : undefined;
+    successResponse(res, { ...box, metaCheckoutId }, "Pago preparado");
   } catch (error) {
     next(error);
   }
@@ -64,7 +68,9 @@ export async function submit(req: Request, res: Response, next: NextFunction) {
 export async function checkout(req: Request, res: Response, next: NextFunction) {
   try {
     const result = await coachingService.checkout(String(req.params.id), req.body?.plan, req.body?.acceptedTerms, requestOrigin(req), req.body?.coupon, req.body?.acceptedRecurring, clientIp(req), req.body?.trial === true, req.body?.expectedPrice);
-    successResponse(res, result, "Coaching payment box prepared");
+    const metaCheckoutId = result.environment === "prod" && !req.body.trial && canMeasure(req) && req.body.measurement !== false
+      ? measureCheckout(req, req.body.plan, result.displayAmount) : undefined;
+    successResponse(res, { ...result, metaCheckoutId }, "Coaching payment box prepared");
   } catch (error) {
     next(error);
   }

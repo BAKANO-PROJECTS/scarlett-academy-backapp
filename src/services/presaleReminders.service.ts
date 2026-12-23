@@ -53,7 +53,8 @@ export async function requestReminders(input: unknown, address: string, now = ne
   const data = { ...lead, consentAt: now, consentVersion: version, networkKey,
     token: randomBytes(32).toString("hex"), expiresAt: new Date(Math.min(cutoff, Date.parse(presale.deadline))),
     nextAt: now, step: 1, attempts: 0, sentAt: [] };
-  await PresaleReminder.updateOne({ _id }, { $setOnInsert: data }, { upsert: true, runValidators: true });
+  const result = await PresaleReminder.updateOne({ _id }, { $setOnInsert: data }, { upsert: true, runValidators: true });
+  return result.upsertedCount === 1 ? lead : undefined;
 }
 
 export async function unsubscribeReminder(token: unknown, now = new Date()) {

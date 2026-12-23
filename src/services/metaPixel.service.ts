@@ -20,7 +20,8 @@ function eventTime(): number {
   return Math.floor(Date.now() / 1000);
 }
 
-async function sendEvents(events: object[]): Promise<void> {
+export async function sendEvents(events: object[]): Promise<void> {
+  if (process.env.VERCEL_ENV !== "production" || !events.length) return;
   const pixelId = getPixelId();
   const accessToken = getAccessToken();
 
@@ -32,12 +33,17 @@ async function sendEvents(events: object[]): Promise<void> {
   const url = `${META_GRAPH_URL}/${META_API_VERSION}/${pixelId}/events`;
 
   try {
-    await axios.post(
+    const response = await axios.post(
       url,
       { data: events },
       { headers: { Authorization: `Bearer ${accessToken}` }, timeout: 3000 },
     );
-    console.log(`[MetaPixel] Sent ${events.length} event(s) OK`);
+    if (response.data?.events_received !== events.length) {
+      console.warn("[MetaPixel] Meta no confirmó el lote completo");
+      return;
+    }
+    const names = events.map(e => (e as { event_name: string }).event_name).join(",");
+    console.log("[MetaPixel] Aceptados", names);
   } catch (err: any) {
     console.error("[MetaPixel] Error sending event:", err?.response?.data?.error?.code ?? err?.code);
   }
@@ -65,6 +71,7 @@ export async function sendPurchaseEvent(data: {
   userAgent?: string;
   eventId: string;
   contentName?: string;
+  planId?: string;
 }): Promise<void> {
   const event = {
     event_name: "Purchase",
@@ -80,6 +87,7 @@ export async function sendPurchaseEvent(data: {
     custom_data: {
       currency: data.currency || "USD",
       value: data.value,
+      ...(data.planId ? { content_ids: [data.planId] } : {}),
       content_name: data.contentName || "Quema Grasa, Construye Musculo",
       content_type: "product",
     },

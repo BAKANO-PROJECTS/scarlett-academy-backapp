@@ -21,7 +21,7 @@ function field(value: unknown, label: string, max = 120) {
 }
 
 /** La oferta y su importe se verifican antes de crear el pago, sin inventar respuestas. */
-export async function checkoutDirect(body: unknown, requestOrigin?: string, ip?: string) {
+export async function checkoutDirect(body: unknown, requestOrigin?: string, ip?: string, measureMeta?: boolean) {
   const b = (body ?? {}) as Record<string, unknown>;
   if (typeof b.plan !== "string" || !Object.hasOwn(COACHING_PLANS, b.plan) || typeof b.trial !== "boolean") throw new CustomError("Opción de pago inválida", 400);
   if (b.acceptedTerms !== true || b.acceptedRecurring !== true) {
@@ -79,6 +79,7 @@ export async function checkoutDirect(body: unknown, requestOrigin?: string, ip?:
         basics: { name, city, country },
         termsAcceptedAt: now,
         termsVersion: TERMS_VERSION,
+        measureMeta,
         recurringConsentAt: now,
         recurringConsentIp: ip ?? null,
       },

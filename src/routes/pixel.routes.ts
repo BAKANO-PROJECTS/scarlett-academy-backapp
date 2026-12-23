@@ -2,6 +2,7 @@ import { Router } from "express";
 import * as pixelController from "../controllers/pixel.controller";
 
 const router = Router();
+router.post("/academy", pixelController.academy);
 
 // POST /api/pixel/view-content  — ViewContent (primera página)
 router.post("/view-content", pixelController.viewContent);

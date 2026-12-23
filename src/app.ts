@@ -21,6 +21,7 @@ export function createApp() {
 
   app.use(cors(corsOptions));
   app.use(["/api/coaching/conversion", "/api/coaching/reminders"], express.json({ limit: "512b" }));
+  app.use("/api/pixel/academy", express.json({ limit: "1kb" }));
   app.use(express.json({ limit: "50mb" }));
 
   app.get("/", (_req, res) => {

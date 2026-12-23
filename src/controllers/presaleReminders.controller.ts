@@ -1,3 +1,5 @@
+import { reminderLead } from "../services/academyMeta.service";
+import { canMeasure } from "./conversion.controller";
 import type { Request, Response } from "express";
 import { CustomError } from "../errors/customError.error";
 import { dispatchReminders, requestReminders, unsubscribeReminder } from "../services/presaleReminders.service";
@@ -11,7 +13,8 @@ export async function request(req: Request, res: Response) {
   if (!req.is("application/json")) return void res.sendStatus(415);
   const address = req.get("x-vercel-forwarded-for")?.split(",")[0].trim() || req.get("x-real-ip") || req.ip || "";
   try {
-    await requestReminders(req.body, address);
+    const created = await requestReminders(req.body, address);
+    if (created && canMeasure(req) && req.body?.measurement !== false) reminderLead(req, created.email, created.source);
     res.status(202).json({ data: { accepted: true }, message: "Solicitud recibida." });
   } catch (e) {
     if (e instanceof CustomError) res.status(e.status).json({ message: e.message });
