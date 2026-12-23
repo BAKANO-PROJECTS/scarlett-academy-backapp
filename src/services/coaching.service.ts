@@ -1,3 +1,4 @@
+import { memberWelcome } from "./coaching/welcome";
 import { pendingIntake } from "./coaching/direct";
 export { checkoutDirect, completePaidIntake } from "./coaching/direct";
 import { sendMilestone } from "./metaPixel.service";
@@ -190,10 +191,15 @@ export async function mine(userId: string) {
   const intake = await CoachingIntake.findOne({
     $or: [{ user: user._id }, { "basics.email": user.email }],
   }).sort({ paidAt: -1, createdAt: -1 }).lean();
+  const [pending, welcome] = await Promise.all([
+    pendingIntake(userId, user.email, user.accessUntil),
+    memberWelcome(userId, user),
+  ]);
   return {
     name: user.name,
     accessUntil: user.accessUntil,
-    pendingIntake: await pendingIntake(userId, user.email, user.accessUntil),
+    pendingIntake: pending,
+    welcome,
     intake: intake && {
       status: intake.status,
       plan: intake.chosenPlan ? COACHING_PLANS[intake.chosenPlan].name : null,

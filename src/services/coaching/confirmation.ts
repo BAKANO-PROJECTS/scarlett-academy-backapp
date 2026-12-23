@@ -1,3 +1,4 @@
+import { paidWelcome } from "./welcome";
 import { COACHING_PLANS } from "../../config/coaching";
 import { CustomError } from "../../errors/customError.error";
 import { sendCoachingWelcomeEmail } from "../../helpers/email.helper";
@@ -46,6 +47,8 @@ export async function replayDirect(payment: IPayment, id: number) {
   return {
     status: payment.status, transactionId: id, trial: payment.isTrial, isNewUser: payment.isNewUser,
     email: user.email, accessUntil: user.accessUntil, emailSent: Boolean(payment.coachingCheckout?.welcomeSentAt),
+    // Una URL antigua de PayPhone no debe renovar el acceso al video.
+    welcome: payment.updatedAt?.getTime() > Date.now() - 15 * 60_000 ? paidWelcome(payment, user.accessUntil) : null,
     ...await directState(payment),
   };
 }
@@ -124,5 +127,6 @@ export async function confirmDirect(
   return {
     status: claimed.status, transactionId: id, trial: claimed.isTrial, isNewUser: claimed.isNewUser,
     email: user.email, accessUntil: user.accessUntil, emailSent, ...state,
+    welcome: paidWelcome(claimed, user.accessUntil),
   };
 }

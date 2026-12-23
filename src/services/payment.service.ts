@@ -1,3 +1,4 @@
+import { paidWelcome } from "./coaching/welcome";
 import axios, { AxiosError } from "axios";
 import { Payment } from "../models/Payment";
 import { User } from "../models/User";
@@ -53,6 +54,7 @@ export async function confirmPayment(id: string, clientTxId: string, cardToken?:
     const data = response.data as {
       statusCode?: number;
       transactionId?: number;
+      clientTransactionId?: string;
       message?: string;
     };
 
@@ -106,6 +108,8 @@ export async function confirmPayment(id: string, clientTxId: string, cardToken?:
         data,
         trial: payment.isTrial,
         ...granted,
+        welcome: !alreadyApproved && data.transactionId === Number(id) && data.clientTransactionId === clientTxId
+          ? paidWelcome(payment, granted.accessUntil) : null,
       };
     }
 

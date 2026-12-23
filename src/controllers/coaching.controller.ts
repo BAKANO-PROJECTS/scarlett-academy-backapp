@@ -110,6 +110,7 @@ export async function followUpCron(req: Request, res: Response, next: NextFuncti
 export async function mine(req: AuthRequest, res: Response, next: NextFunction) {
   try {
     if (!req.user) throw new CustomError("Unauthorized", 401);
+    res.set("Cache-Control", "private, no-store");
     successResponse(res, await coachingService.mine(req.user.userId), "My coaching");
   } catch (error) {
     next(error);
