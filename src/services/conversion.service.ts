@@ -58,15 +58,40 @@ async function dailyReview(offer: Offer, today: string): Promise<Decision> {
 export async function summary(now = new Date()) {
   const { offer, today } = period(now);
   const decision = (await latest(offer, today))?.decision ?? initial(today);
-  return { offer, today, decision, stats: await statistics(offer, decision.since, today, true) };
+  const from = dayFormat.format(new Date(+now - 29 * 86400000));
+  const [stats, links] = await Promise.all([
+    statistics(offer, decision.since, today, true),
+    ConversionVisit.aggregate([
+      { $match: { offer, day: { $gte: from, $lte: today }, focus: { $exists: true } } },
+      { $group: {
+        _id: { focus: "$focus", channel: "$channel", creative: "$creative" },
+        views: { $sum: 1 },
+        selections: { $sum: { $cond: ["$selectedPlan", 1, 0] } },
+        checkouts: { $sum: { $cond: [{ $gt: [{ $size: { $ifNull: ["$attempts", []] } }, 0] }, 1, 0] } },
+        purchases: { $sum: { $cond: ["$purchased", 1, 0] } },
+      } },
+      { $sort: { purchases: -1, views: -1 } },
+    ]).option({ maxTimeMS: 3000 }),
+  ]);
+  return { offer, today, decision, stats, links: links.map(({ _id, ...counts }) => ({ ..._id, ...counts })) };
 }
 
-type Event = { visitId: string } & ({ event: "view" } | { event: "select"; plan: CoachingPlanId });
+type Event = { visitId: string } & (
+  { event: "view"; focus?: string; channel?: string; creative?: string } |
+  { event: "select"; plan: CoachingPlanId }
+);
 export function validEvent(body: unknown): body is Event {
   if (!body || typeof body !== "object" || Array.isArray(body)) return false;
   const { visitId, event, plan } = body as Record<string, unknown>;
   if (typeof visitId !== "string" || !uuid.test(visitId)) return false;
-  if (event === "view") return Object.keys(body).length === 2;
+  if (event === "view") {
+    if (Object.keys(body).length === 2) return true;
+    const { focus, channel, creative } = body as Record<string, unknown>;
+    return Object.keys(body).length === 5 &&
+      typeof focus === "string" && ["gluteos", "casa", "gym", "progreso", "seguimiento"].includes(focus) &&
+      typeof channel === "string" && ["meta", "instagram", "tiktok", "sk", "whatsapp", "directo"].includes(channel) &&
+      typeof creative === "string" && /^(?:[A-Z]{1,2}[1-9]|general)$/.test(creative);
+  }
   return event === "select" && Object.keys(body).length === 3 &&
     typeof plan === "string" && Object.hasOwn(COACHING_PLANS, plan);
 }
@@ -78,7 +103,8 @@ export async function recordEvent(event: Event, now = new Date()): Promise<Varia
     const variant = stage === "testing" && challenger && randomInt(2) ? challenger : active;
     const record = await ConversionVisit.findOneAndUpdate(
       { _id: visitKey(event.visitId, offer, since) },
-      { $setOnInsert: { day: today, offer, since, variant } },
+      { $setOnInsert: { day: today, offer, since, variant,
+        focus: event.focus, channel: event.channel, creative: event.creative } },
       { upsert: true, new: true, runValidators: true, projection: { variant: 1 } },
     ).lean();
     return record.variant;
