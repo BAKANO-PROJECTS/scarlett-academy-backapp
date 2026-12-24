@@ -32,7 +32,8 @@ test("preview, QA, privacy, invalid events and unauthenticated admin requests ne
   }
   assert.equal((await request(view, {}, "?qa=1")).status, 403);
   for (const invalid of [{ event: "view", visitId: "bad" }, { ...view, event: "select", plan: "reto" },
-    { ...view, event: "purchase" }, { ...view, variant: "action" }, { ...view, email: "a" }]) {
+    { ...view, event: "purchase" }, { ...view, variant: "action" }, { ...view, email: "a" },
+    { ...view, focus: "gym", channel: "meta", creative: "a@example.com" }]) {
     assert.equal((await request(invalid)).status, 400);
   }
   assert.equal((await request({ ...view, payload: "x".repeat(600) })).status, 413);
@@ -52,7 +53,8 @@ test("atomic review, anonymous attribution, repeat checkouts, separate offers an
   assert.equal((await fetch(url + "/health")).status, 200);
   const select = { ...view, event: "select", plan: "semester" };
   assert.equal((await send(select)).status, 404);
-  const results = await Promise.all(Array.from({ length: 8 }, () => send(view).then(r => r.json())));
+  const tagged = { ...view, focus: "gluteos", channel: "meta", creative: "L1" };
+  const results = await Promise.all(Array.from({ length: 8 }, () => send(tagged).then(r => r.json())));
   for (const result of results) assert.deepEqual(result, { data: { variant: "control" } });
   assert.equal(await ConversionReview.countDocuments(), 1);
   await send(select);
@@ -72,6 +74,9 @@ test("atomic review, anonymous attribution, repeat checkouts, separate offers an
   assert.equal(saved.attempts.length, 2);
   assert.ok(!JSON.stringify(saved).includes(tx) && !JSON.stringify(saved).includes(view.visitId));
   assert.deepEqual((await summary()).stats.control, { views: 1, selections: 1, checkouts: 1, purchases: 1 });
+  assert.deepEqual((await summary()).links, [{
+    focus: "gluteos", channel: "meta", creative: "L1", views: 1, selections: 1, checkouts: 1, purchases: 1,
+  }]);
   const regular = new Date("2027-01-12T05:00:00Z");
   if (+new Date() < +regular) {
     assert.equal((await summary(regular)).stats.control.views, 0);
