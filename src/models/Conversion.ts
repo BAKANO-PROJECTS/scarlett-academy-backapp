@@ -14,6 +14,9 @@ interface Visit {
   selectedPlan?: CoachingPlanId;
   attempts?: string[];
   purchased?: boolean;
+  channel?: string;
+  focus?: string;
+  creative?: string;
 }
 
 // Una visita por ventana. Solo se guardan hashes y atributos del experimento.
@@ -26,6 +29,9 @@ const visit = new Schema<Visit>({
   selectedPlan: { type: String, enum: Object.keys(COACHING_PLANS) },
   attempts: { type: [String], default: undefined },
   purchased: Boolean,
+  channel: String,
+  focus: String,
+  creative: String,
 }, { versionKey: false });
 visit.index({ offer: 1, since: 1, day: 1 });
 visit.index({ attempts: 1 }, { sparse: true });
