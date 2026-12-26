@@ -6,7 +6,7 @@ const { randomUUID, randomBytes } = require("node:crypto");
 const { once } = require("node:events");
 const { isolatedMongo } = require("./isolated-mongo.cjs");
 const { createApp } = require("../dist/app");
-const { recordEvent, summary, trackCheckout, trackPurchase } = require("../dist/services/conversion.service");
+const { validEvent, recordEvent, summary, trackCheckout, trackPurchase } = require("../dist/services/conversion.service");
 const { ConversionVisit, ConversionReview } = require("../dist/models/Conversion");
 
 const headers = { origin: "https://scarlettcordova.com", "user-agent": "Mozilla/5.0", "content-type": "application/json" };
@@ -18,6 +18,16 @@ async function api(t) {
   return "http://127.0.0.1:" + server.address().port + "/api";
 }
 const view = { event: "view", visitId: randomUUID() };
+
+test("los códigos de campaña admiten uno o dos dígitos sin aceptar datos personales", () => {
+  const tagged = { ...view, focus: "gym", channel: "meta" };
+  for (const creative of ["L1", "SC1", "SC2", "SC13", "SC16", "SC20", "SC21", "general"]) {
+    assert.equal(validEvent({ ...tagged, creative }), true, creative);
+  }
+  for (const creative of ["SC0", "SC01", "SC100", "SC16@example.com", "SC16.1"]) {
+    assert.equal(validEvent({ ...tagged, creative }), false, creative);
+  }
+});
 
 test("preview, QA, privacy, invalid events and unauthenticated admin requests never reach Mongo", async t => {
   const url = await api(t);

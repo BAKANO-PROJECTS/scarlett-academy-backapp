@@ -90,7 +90,7 @@ export function validEvent(body: unknown): body is Event {
     return Object.keys(body).length === 5 &&
       typeof focus === "string" && ["gluteos", "casa", "gym", "progreso", "seguimiento"].includes(focus) &&
       typeof channel === "string" && ["meta", "instagram", "tiktok", "sk", "whatsapp", "directo"].includes(channel) &&
-      typeof creative === "string" && /^(?:[A-Z]{1,2}[1-9]|general)$/.test(creative);
+      typeof creative === "string" && /^(?:[A-Z]{1,2}[1-9][0-9]?|general)$/.test(creative);
   }
   return event === "select" && Object.keys(body).length === 3 &&
     typeof plan === "string" && Object.hasOwn(COACHING_PLANS, plan);
