@@ -7,6 +7,9 @@ import { authMiddleware } from "../middlewares/auth.middleware";
 const router = Router();
 
 router.post("/reminders", reminders.request);
+router.get("/reminders/confirm", reminders.confirm);
+router.post("/reminders/confirm", reminders.confirm);
+router.post("/reminders/reply", reminders.reply);
 router.get("/reminders/baja", reminders.unsubscribe);
 router.post("/reminders/baja", reminders.unsubscribe);
 router.get("/reminders/dispatch", reminders.dispatch);

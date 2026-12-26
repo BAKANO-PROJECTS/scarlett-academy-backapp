@@ -15,6 +15,10 @@ export interface Reminder {
   source: "plans" | "checkout";
   consentAt: Date;
   consentVersion: string;
+  confirmedAt?: Date;
+  repliedAt?: Date;
+  closingAt?: Date;
+  focus?: string;
   networkKey: string;
   token: string;
   expiresAt: Date;
@@ -24,7 +28,7 @@ export interface Reminder {
   sentAt: Date[];
   purchasedAt?: Date;
   unsubscribedAt?: Date;
-  stopped?: "purchase" | "unsubscribe" | "failed" | "complete" | "suppressed";
+  stopped?: "purchase" | "unsubscribe" | "failed" | "complete" | "suppressed" | "reply";
 }
 
 const schema = new Schema<Reminder>({
@@ -34,6 +38,10 @@ const schema = new Schema<Reminder>({
   source: { type: String, required: true, enum: ["plans", "checkout"] },
   consentAt: { type: Date, required: true },
   consentVersion: { type: String, required: true },
+  confirmedAt: Date,
+  repliedAt: Date,
+  closingAt: Date,
+  focus: { type: String, enum: ["casa", "gym", "gluteos", "progreso", "seguimiento"] },
   networkKey: { type: String, required: true },
   token: { type: String, required: true, unique: true },
   expiresAt: { type: Date, required: true },

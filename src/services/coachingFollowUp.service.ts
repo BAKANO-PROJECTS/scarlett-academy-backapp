@@ -1,4 +1,5 @@
 import { PresaleReminder } from "../models/PresaleReminder";
+import { REPLY_TO } from "../config/presaleReminders";
 import crypto from "crypto";
 import { User } from "../models/User";
 import { CoachingIntake, type ICoachingIntake } from "../models/CoachingIntake";
@@ -92,13 +93,14 @@ export async function runDailyFollowUp(apiBaseUrl: string, now = new Date()) {
     const unsubscribeUrl = `${apiBaseUrl}/coaching/intakes/${id}/baja?t=${token}`;
 
     try {
-      await sendCoachingFollowUpEmail({ to: email, copy, ctaUrl, unsubscribeUrl, day });
+      await sendCoachingFollowUpEmail({ to: email, copy, ctaUrl, unsubscribeUrl, day,
+        replyTo: process.env.GUIDANCE_REPLY_SECRET ? REPLY_TO : undefined });
       intake.followUp.lastDay = day;
       intake.followUp.lastSentAt = now;
       await intake.save();
       result.sent++;
-    } catch (error) {
-      console.error(`[FollowUp] día ${day} a ${email} falló:`, error);
+    } catch {
+      console.error(`[FollowUp] Falló el envío del día ${day}`);
       result.failed++;
     }
   }

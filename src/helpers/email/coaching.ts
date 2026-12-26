@@ -171,9 +171,10 @@ export async function sendCoachingFollowUpEmail(input: {
   unsubscribeUrl: string;
   day: number;
   idempotencyKey?: string;
+  replyTo?: string;
 }): Promise<void> {
   // Rota la foto para que cada día se vea distinto.
-  const photos = ["sk-13", "sk-15", "sk-16", "sk-14"];
+  const photos = ["sk-13", "sk-15", "sk-09", "sk-14"];
   const hero = `${CLD}/w_1200,h_640,c_fill,g_face,q_auto,f_jpg/metodosk/${photos[input.day % photos.length]}`;
   const portrait = `${CLD}/w_240,h_240,c_fill,g_face,q_auto,f_jpg/metodosk/sk-14`;
   // Los párrafos traen <strong> propios (cupón); el resto del texto viene de plantillas fijas.
@@ -184,6 +185,7 @@ export async function sendCoachingFollowUpEmail(input: {
     from: getSender(),
     to: input.to,
     subject: input.copy.subject,
+    replyTo: input.replyTo,
     headers: {
       "List-Unsubscribe": `<${input.unsubscribeUrl}>`,
       "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
@@ -206,7 +208,7 @@ export async function sendCoachingFollowUpEmail(input: {
         </tr></table>
       </td></tr>
     </table>
-    <p style="margin:16px 0 0;font:12px/1.6 Arial,sans-serif;color:#7A6A5D;">${input.idempotencyKey ? "Pediste avisos de preventa de Scarlett Academy en scarlettcordova.com." : "Recibes este correo porque llenaste el formulario de asesorías en scarlettcordova.com."}<br><a href="${escapeHtml(input.unsubscribeUrl)}" style="color:#7A6A5D;">No quiero recibir más correos</a></p>
+    <p style="margin:16px 0 0;font:14px/1.6 Arial,sans-serif;color:#4D3B33;">${input.replyTo ? "Pediste información de Scarlett Academy en scarlettcordova.com. Si respondes a este mensaje, pausamos los avisos automáticos." : "Recibes este correo porque llenaste el formulario de asesorías en scarlettcordova.com."}<br><a href="${escapeHtml(input.unsubscribeUrl)}" style="color:#4D3B33;">No quiero recibir más correos</a></p>
   </td></tr></table>
 </body></html>`,
   }, input.idempotencyKey ? { idempotencyKey: input.idempotencyKey } : undefined);

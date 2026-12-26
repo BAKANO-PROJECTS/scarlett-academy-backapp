@@ -1,7 +1,7 @@
 import { createHmac, randomBytes } from "node:crypto";
 import { setTimeout as pause } from "node:timers/promises";
 import { DEFAULT_PRESALE, type CoachingPlanId } from "../config/coaching";
-import { HOUR, nextReminder, reminderMessage } from "../config/presaleReminders";
+import { GUIDANCE, HOUR, nextGuidance, nextReminder, reminderMessage } from "../config/presaleReminders";
 import { CustomError } from "../errors/customError.error";
 import { sendCoachingFollowUpEmail } from "../helpers/email.helper";
 import { CoachingIntake } from "../models/CoachingIntake";
@@ -17,13 +17,18 @@ export function parseRequest(input: unknown) {
   const body = (input ?? {}) as Record<string, unknown>;
   const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
   const plan = body.plan;
-  if (body.consent !== true || email.length > 150 ||
+  const guidance = body.consentVersion === GUIDANCE;
+  const focus = body.focus;
+  if (body.consent !== true || (body.consentVersion !== undefined && !guidance) ||
+      (focus !== undefined && (!guidance || typeof focus !== "string" || !["casa", "gym", "gluteos", "progreso", "seguimiento"].includes(focus))) ||
+      email.length > 150 ||
       !/^[a-z0-9_+.'%-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}$/i.test(email) ||
       !((body.source === "plans" && plan === undefined) ||
         (body.source === "checkout" && typeof plan === "string" && ["monthly", "quarterly", "semester", "annual"].includes(plan)))) {
     throw new CustomError("Revisa el correo y la solicitud de avisos.", 400);
   }
-  return { email, plan: plan as CoachingPlanId | undefined, source: body.source };
+  return { email, plan: plan as CoachingPlanId | undefined, source: body.source,
+    ...(guidance ? { consentVersion: GUIDANCE, focus: focus as string | undefined } : {}) };
 }
 
 async function suppressed(email: string, now: Date) {
@@ -42,7 +47,10 @@ export async function requestReminders(input: unknown, address: string, now = ne
   const secret = process.env.CRON_SECRET;
   if (!secret || !process.env.RESEND_API_KEY || !process.env.RESEND_FROM_EMAIL) throw new CustomError("Avisos no disponibles.", 503);
   const { presale, plans } = await listPlans(now);
-  if (+now > cutoff || !presale.active || !plans.some(p => p.available && p.isPresale && (!lead.plan || p.id === lead.plan))) {
+  const guidance = lead.consentVersion === GUIDANCE;
+  if (guidance && !process.env.GUIDANCE_REPLY_SECRET) throw new CustomError("Avisos no disponibles.", 503);
+  if ((!guidance && (+now > cutoff || !presale.active)) ||
+      !plans.some(p => p.available && (guidance || p.isPresale) && (!lead.plan || p.id === lead.plan))) {
     throw new CustomError("La preventa ya no está disponible.", 409);
   }
   // La clave de red rota por hora. No guardar IP, pagos ni datos del cuestionario.
@@ -50,11 +58,40 @@ export async function requestReminders(input: unknown, address: string, now = ne
   if (await PresaleReminder.countDocuments({ networkKey }).limit(12) >= 12) throw new CustomError("Intenta más tarde.", 429);
   if (await suppressed(lead.email, now)) return;
   const _id = reminderId(lead.email);
-  const data = { ...lead, consentAt: now, consentVersion: version, networkKey,
-    token: randomBytes(32).toString("hex"), expiresAt: new Date(Math.min(cutoff, Date.parse(presale.deadline))),
+  const data = { ...lead, consentAt: now, consentVersion: guidance ? GUIDANCE : version, networkKey,
+    token: randomBytes(32).toString("hex"), expiresAt: new Date(guidance ? +now + 48 * HOUR : Math.min(cutoff, Date.parse(presale.deadline))),
     nextAt: now, step: 1, attempts: 0, sentAt: [] };
   const result = await PresaleReminder.updateOne({ _id }, { $setOnInsert: data }, { upsert: true, runValidators: true });
-  return result.upsertedCount === 1 ? lead : undefined;
+  if (result.upsertedCount === 1) return lead;
+  // Una solicitud nueva y explícita puede ampliar el consentimiento anterior.
+  // Un clic repetido nunca reactiva una baja ni reinicia un calendario activo.
+  if (guidance) {
+    const previous = await PresaleReminder.updateOne({
+      _id, consentVersion: version, unsubscribedAt: null, purchasedAt: null, repliedAt: null,
+      stopped: { $in: [null, "complete"] },
+    }, { $set: { consentVersion: GUIDANCE, consentAt: now, expiresAt: data.expiresAt,
+      focus: lead.focus, nextAt: now, step: 1, attempts: 0, stopped: null } });
+    if (previous.modifiedCount) return lead;
+  }
+  return undefined;
+}
+
+export async function confirmGuidance(token: unknown, now = new Date()) {
+  if (typeof token !== "string" || !/^[a-f0-9]{64}$/.test(token)) return false;
+  const match = { token, consentVersion: GUIDANCE, unsubscribedAt: null, purchasedAt: null, repliedAt: null, stopped: null };
+  const result = await PresaleReminder.updateOne({ ...match, confirmedAt: null, expiresAt: { $gte: now } },
+    { $set: { confirmedAt: now, step: 2, nextAt: now, attempts: 0 } });
+  return !!result.matchedCount || !!await PresaleReminder.exists({ ...match, confirmedAt: { $ne: null } });
+}
+
+export async function stopOnReply(address: string, now = new Date()) {
+  const email = address.trim().toLowerCase();
+  await Promise.all([
+    PresaleReminder.updateOne({ _id: reminderId(email), email, repliedAt: null, purchasedAt: null, unsubscribedAt: null },
+      { $set: { repliedAt: now, nextAt: null, stopped: "reply" } }),
+    CoachingIntake.updateMany({ "basics.email": email, status: { $ne: "paid" }, "followUp.unsubscribedAt": null },
+      { $set: { "followUp.unsubscribedAt": now } }),
+  ]);
 }
 
 export async function unsubscribeReminder(token: unknown, now = new Date()) {
@@ -65,21 +102,24 @@ export async function unsubscribeReminder(token: unknown, now = new Date()) {
 }
 
 export async function notePurchase(email: string, now = new Date()) {
-  await PresaleReminder.updateOne({ _id: reminderId(email), purchasedAt: null, consentAt: { $lte: now }, expiresAt: { $gte: now } },
+  await PresaleReminder.updateOne({ _id: reminderId(email), purchasedAt: null, consentAt: { $lte: now },
+    $or: [{ consentVersion: GUIDANCE }, { expiresAt: { $gte: now } }] },
     { $set: { purchasedAt: now, nextAt: null, stopped: "purchase" } });
 }
 
-const eligible = { stopped: null, purchasedAt: null, unsubscribedAt: null, consentVersion: version };
+const eligible = { stopped: null, purchasedAt: null, unsubscribedAt: null, repliedAt: null };
 
 async function deliver(lead: Reminder, catalog: Awaited<ReturnType<typeof listPlans>>, now: Date) {
-  const match = { ...eligible, _id: lead._id, step: lead.step, nextAt: lead.nextAt };
+  const match = { ...eligible, _id: lead._id, step: lead.step, nextAt: lead.nextAt, consentVersion: lead.consentVersion };
   const stop = (stopped: Reminder["stopped"]) =>
     PresaleReminder.updateOne(match, { $set: { nextAt: null, stopped } });
-  const end = Math.min(+lead.expiresAt, Date.parse(catalog.presale.deadline));
-  if (!catalog.presale.active || +now > end || lead.step > 5 || lead.sentAt.length >= 5) {
+  const guidance = lead.consentVersion === GUIDANCE;
+  const end = guidance ? Date.parse(catalog.presale.deadline) : Math.min(+lead.expiresAt, Date.parse(catalog.presale.deadline));
+  if (!guidance && (!catalog.presale.active || +now > end || lead.step > 5 || lead.sentAt.length >= 5)) {
     await stop("complete");
     return "skipped";
   }
+  if (guidance && !process.env.GUIDANCE_REPLY_SECRET) return "failed";
   const message = reminderMessage(lead, catalog, now, end);
   if (!message || await suppressed(lead.email, now)) {
     await stop("suppressed");
@@ -91,13 +131,16 @@ async function deliver(lead: Reminder, catalog: Awaited<ReturnType<typeof listPl
   } catch {
     const minutes = [10, 30, 120][lead.attempts] ?? 0;
     const retry = new Date(+now + minutes * 60_000);
-    if (!minutes || +retry > end) await stop("failed");
+    if (!minutes || (!guidance && +retry > end)) await stop("failed");
     else await PresaleReminder.updateOne(match, { $set: { nextAt: retry }, $inc: { attempts: 1 } });
     return "failed";
   }
-  const next = nextReminder(lead, now, end);
+  const next = guidance ? nextGuidance(lead, now, end) : nextReminder(lead, now, end);
+  const changes = next ? { step: next.step, nextAt: new Date(next.at), attempts: 0,
+    ...("closingAt" in next ? { closingAt: next.closingAt } : {}) }
+    : { nextAt: null, stopped: guidance ? null : "complete" };
   await PresaleReminder.updateOne(match, {
-    $set: next ? { step: next.step, nextAt: new Date(next.at), attempts: 0 } : { nextAt: null, stopped: "complete" },
+    $set: changes,
     $push: { sentAt: now },
   });
   return "sent";
@@ -107,12 +150,14 @@ async function deliver(lead: Reminder, catalog: Awaited<ReturnType<typeof listPl
 // la misma clave de idempotencia protege el reintento de ese paso.
 export async function dispatchReminders(clock = () => new Date()) {
   const counts = { sent: 0, skipped: 0, failed: 0 };
-  if (+clock() > cutoff) return counts;
   let catalog: Awaited<ReturnType<typeof listPlans>> | undefined;
   for (let i = 0; i < 60; i++) {
     const now = clock();
     const lead = await PresaleReminder.findOneAndUpdate(
-      { ...eligible, nextAt: { $type: "date", $lte: now }, expiresAt: { $gte: now } },
+      { ...eligible, nextAt: { $type: "date", $lte: now },
+        $or: [{ consentVersion: version, expiresAt: { $gte: now } },
+          { consentVersion: GUIDANCE, confirmedAt: { $ne: null } },
+          { consentVersion: GUIDANCE, confirmedAt: null, expiresAt: { $gte: now } }] },
       { $set: { nextAt: new Date(+now + 10 * 60_000) } },
       { new: true, sort: { nextAt: 1 } },
     ).lean();
@@ -129,12 +174,15 @@ export async function reminderSummary(now = new Date()) {
   const [stats] = await PresaleReminder.aggregate([
     { $group: {
       _id: null, requested: { $sum: 1 }, sent: { $sum: { $size: "$sentAt" } },
-      active: { $sum: { $cond: [{ $and: [{ $gt: ["$nextAt", null] }, { $gte: ["$expiresAt", now] }] }, 1, 0] } },
+      active: { $sum: { $cond: [{ $and: [{ $gt: ["$nextAt", null] },
+        { $or: [{ $gte: ["$expiresAt", now] }, { $gt: ["$confirmedAt", null] }] }] }, 1, 0] } },
+      confirmed: { $sum: { $cond: [{ $gt: ["$confirmedAt", null] }, 1, 0] } },
+      replies: { $sum: { $cond: [{ $gt: ["$repliedAt", null] }, 1, 0] } },
       unsubscribed: { $sum: { $cond: ["$unsubscribedAt", 1, 0] } },
       failed: { $sum: { $cond: [{ $eq: ["$stopped", "failed"] }, 1, 0] } },
       purchased: { $sum: { $cond: ["$purchasedAt", 1, 0] } },
     } },
     { $project: { _id: 0 } },
   ]);
-  return stats ?? { requested: 0, sent: 0, active: 0, unsubscribed: 0, failed: 0, purchased: 0 };
+  return stats ?? { requested: 0, sent: 0, active: 0, unsubscribed: 0, failed: 0, purchased: 0, confirmed: 0, replies: 0 };
 }
