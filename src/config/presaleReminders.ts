@@ -7,7 +7,7 @@ type Catalog = Awaited<ReturnType<typeof listPlans>>;
 export const SITE = "https://scarlettcordova.com";
 export const API = "https://scarlett-academy-backapp.vercel.app/api";
 export const GUIDANCE = "guia-pesas-v2";
-export const REPLY_TO = "avisos@scarlettcordova.com";
+export const REPLY_TO = "scarlett@scarlettcordova.com";
 
 // Saltar los hitos que se solapan. Jamás recuperar de golpe los envíos vencidos.
 export function nextReminder(lead: Pick<Reminder, "step" | "consentAt">, sent: Date, end: number) {

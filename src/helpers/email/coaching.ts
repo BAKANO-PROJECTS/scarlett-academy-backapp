@@ -182,7 +182,7 @@ export async function sendCoachingFollowUpEmail(input: {
     .map((p) => `<p style="margin:0 0 14px;font:15px/1.6 Arial,sans-serif;color:#4D3B33;">${p}</p>`).join("");
 
   const { error } = await getResend().emails.send({
-    from: getSender(),
+    from: input.replyTo ? "Scarlett Córdova <" + input.replyTo + ">" : getSender(),
     to: input.to,
     subject: input.copy.subject,
     replyTo: input.replyTo,

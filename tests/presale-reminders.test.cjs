@@ -148,7 +148,7 @@ test("guía confirmada, fechas separadas, precio vigente y cero envíos posterio
   lead.confirmedAt = first;
   lead.step = 2;
   const visit = reminderMessage(lead, catalog, first, end);
-  assert.equal(visit.replyTo, "avisos@scarlettcordova.com");
+  assert.equal(visit.replyTo, "scarlett@scarlettcordova.com");
   assert.match(visit.ctaUrl, /enfoque=gluteos.*plan=monthly.*utm_source=email/);
   assert.match(visit.copy.paragraphs.join(" "), /\$37.*semana extra/);
   assert.equal(nextGuidance(lead, first, end).at, +first + 48 * HOUR);
