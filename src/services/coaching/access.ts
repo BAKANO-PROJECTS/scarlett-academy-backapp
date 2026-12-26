@@ -5,8 +5,9 @@ import { CoachingIntake, type ICoachingIntake } from "../../models/CoachingIntak
 import { resolveFrontendUrl } from "../../config/environments";
 import { COACHING_LAUNCH, COACHING_PLANS, type CoachingPlanId } from "../../config/coaching";
 import { TRIAL_DAYS } from "../../config/trial";
-import { addMonths } from "../subscription/helpers";
+import { addMonths, DAY } from "../subscription/helpers";
 import { sendMilestone, sendPurchaseEvent } from "../metaPixel.service";
+import type { PurchaseContext } from "../academyMeta.service";
 import { ensurePlanForIntake } from "../trainingPlan.service";
 import { sendCoachingIntakePaidEmail, sendCoachingWelcomeEmail } from "../../helpers/email.helper";
 
@@ -17,24 +18,25 @@ export function applyCoachingAccess(user: IUser, payment: IPayment, now = new Da
   // Prueba gratis: 7 días, no meses. El primer cobro real los extiende.
   user.accessUntil = payment.isTrial
     ? new Date(base.getTime() + TRIAL_DAYS * 86_400_000)
-    : addMonths(base, payment.accessMonths || 1);
+    : new Date(+addMonths(base, payment.accessMonths || 1) + (payment.bonusDays ?? 0) * DAY);
   user.subscriptionStatus = "active";
   user.accessSource = "payment";
   if (payment.isTrial) user.trialUsedAt = now;
 }
 
-export async function trackCoachingAccess(user: IUser, payment: IPayment) {
-  const path = payment.coachingCheckout ? "/" : "/asesorias";
+export async function trackCoachingAccess(user: IUser, payment: IPayment, attribution?: PurchaseContext) {
+  const path = "/asesorias";
   // El $1 de verificación no es una venta: la compra se mide en el primer cobro.
   if (payment.environment === "prod") {
     if (process.env.VERCEL_ENV === "production" && payment.isPresale && !payment.isTrial) {
       await notePurchase(user.email).catch(() => console.warn("[Preventa] No se registró la conversión"));
     }
-    if (payment.coachingCheckout?.measureMeta === false) return;
+    if (payment.coachingCheckout?.measureMeta === false || attribution === false) return;
     if (payment.isTrial) {
       await sendMilestone("StartTrial", payment.clientTransactionId, user.email, path);
     } else {
       await sendPurchaseEvent({
+        attribution,
         planId: payment.plan,
         email: user.email, value: payment.amount, currency: payment.currency || "USD",
         eventId: payment.clientTransactionId, contentName: "Asesoría " + payment.plan,
@@ -64,6 +66,7 @@ export async function grantCoachingAccess(payment: IPayment, alreadyApproved: bo
         name: user.name,
         plan: COACHING_PLANS[payment.plan as CoachingPlanId]?.name ?? "online",
         accessUntil: user.accessUntil!,
+        bonusDays: payment.bonusDays,
         password: payment.plainPassword,
         loginUrl,
         trial: payment.isTrial && payment.trialPriceCents

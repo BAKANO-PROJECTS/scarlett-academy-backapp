@@ -19,6 +19,7 @@ interface Offer {
   plan: PaymentPlan;
   amount: number;
   accessMonths: number;
+  bonusDays?: number;
   isPresale: boolean;
   reference: string;
   /** Prueba gratis: se cobra la verificación y esto queda para el día 8. */
@@ -95,6 +96,7 @@ async function preparePaymentRecord(
     currency: "USD",
     isPresale: offer.isPresale,
     accessMonths: offer.accessMonths,
+    bonusDays: offer.bonusDays ?? 0,
     environment,
     clientTransactionId,
     isNewUser: isNew,
@@ -201,6 +203,7 @@ export async function prepareRetoPaymentBox(
     ...(offer.coachingCheckout ? { isNewUser } : {}),
     isPresale,
     accessMonths: offer.accessMonths,
+    bonusDays: offer.bonusDays ?? 0,
     environment,
     userId,
   };

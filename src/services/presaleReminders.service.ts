@@ -20,7 +20,7 @@ export function parseRequest(input: unknown) {
   if (body.consent !== true || email.length > 150 ||
       !/^[a-z0-9_+.'%-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}$/i.test(email) ||
       !((body.source === "plans" && plan === undefined) ||
-        (body.source === "checkout" && typeof plan === "string" && ["quarterly", "semester", "annual"].includes(plan)))) {
+        (body.source === "checkout" && typeof plan === "string" && ["monthly", "quarterly", "semester", "annual"].includes(plan)))) {
     throw new CustomError("Revisa el correo y la solicitud de avisos.", 400);
   }
   return { email, plan: plan as CoachingPlanId | undefined, source: body.source };

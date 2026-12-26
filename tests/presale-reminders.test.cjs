@@ -22,7 +22,8 @@ const request = { email: "Lead@Example.invalid ", source: "checkout", consent: t
 const headers = { "x-qa": "1", origin: "https://scarlettcordova.com", "content-type": "application/json" };
 
 test("una solicitud requiere acción expresa, origen compatible y correo individual", async t => {
-  for (const invalid of [{ consent: false }, { consent: "true" }, { plan: "monthly" },
+  assert.equal(parseRequest({ ...request, plan: "monthly" }).plan, "monthly");
+  for (const invalid of [{ consent: false }, { consent: "true" }, { plan: "invalid" },
     { plan: "reto" }, { source: "plans" }, { email: ["a@b.ec"] }, { email: "name@example.org,other@example.org" }]) {
     assert.throws(() => parseRequest({ ...request, ...invalid }), { status: 400 });
   }

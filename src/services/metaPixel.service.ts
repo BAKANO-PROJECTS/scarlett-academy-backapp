@@ -63,6 +63,7 @@ export async function sendMilestone(name: "CompleteRegistration" | "StartTrial",
 // ─── Purchase ────────────────────────────────────────────────────────────────
 
 export async function sendPurchaseEvent(data: {
+  attribution?: ReturnType<typeof import("./academyMeta.service").purchaseContext>;
   email: string;
   value: number;
   currency?: string;
@@ -80,6 +81,7 @@ export async function sendPurchaseEvent(data: {
     action_source: "website",
     event_source_url: data.eventSourceUrl || process.env.FRONTEND_URL || "",
     user_data: {
+      ...data.attribution,
       em: [hashSha256(data.email)],
       ...(data.clientIp ? { client_ip_address: data.clientIp } : {}),
       ...(data.userAgent ? { client_user_agent: data.userAgent } : {}),

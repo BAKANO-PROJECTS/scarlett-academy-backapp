@@ -8,8 +8,13 @@ const { createApp } = require("../dist/app");
 const { Setting } = require("../dist/models/Setting");
 const { User } = require("../dist/models/User");
 const { PresaleReminder } = require("../dist/models/PresaleReminder");
-const { reminderLead, measureCheckout } = require("../dist/services/academyMeta.service");
+const { reminderLead, measureCheckout, purchaseContext } = require("../dist/services/academyMeta.service");
 const { trackCoachingAccess } = require("../dist/services/coaching/access");
+const { confirmDirect } = require("../dist/services/coaching/confirmation");
+const { Payment } = require("../dist/models/Payment");
+const { Subscription } = require("../dist/models/Subscription");
+const { CoachingIntake } = require("../dist/models/CoachingIntake");
+const { submitIntake } = require("../dist/services/coaching.service");
 
 test("Meta solo admite vistas y selección públicas. Usa la tarifa del servidor y comparte el ID con el píxel", async t => {
   const pending = [], sent = [];
@@ -73,11 +78,66 @@ test("Meta solo admite vistas y selección públicas. Usa la tarifa del servidor
   await trackCoachingAccess({ email }, { ...payment, environment: "test" });
   await trackCoachingAccess({ email }, { ...payment, coachingCheckout: { measureMeta: false } });
   assert.equal(sent.length, 5);
-  await trackCoachingAccess({ email }, payment);
+  await trackCoachingAccess({ email }, payment, false);
+  assert.equal(sent.length, 5);
+  const fbc = "fb.1.1700000000000.click_id";
+  await trackCoachingAccess({ email }, payment, purchaseContext({ ...req, body: { fbc, fbp: body.fbp, ctoken: "PRIVATE_CARD" } }));
   assert.equal(sent.at(-1).event_name, "Purchase");
   assert.equal(sent.at(-1).custom_data.value, 97);
   assert.equal(sent.at(-1).user_data.em[0].length, 64);
+  assert.equal(sent.at(-1).user_data.fbc, fbc);
+  assert.equal(sent.at(-1).user_data.fbp, body.fbp);
+  assert.ok(!JSON.stringify(sent).includes("PRIVATE_CARD"));
   assert.ok(!JSON.stringify(sent).includes(email));
   t.mock.method(axios, "post", async () => { throw Error("simulado"); });
   await trackCoachingAccess({ email }, payment);
+});
+
+test("una compra mensual aprobada emite Purchase una vez y conserva su fecha al recargar", async t => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-12-26T10:00:00Z") });
+  process.env.VERCEL_ENV = "production";
+  process.env.META_PIXEL_ID = "12345";
+  process.env.META_PIXEL_TOKEN = "fixture";
+  process.env.PAYPHONE_CODING_PASSWORD = randomBytes(16).toString("hex");
+  const sent = [];
+  t.mock.method(axios, "post", async (_url, { data }) => {
+    sent.push(...data);
+    return { data: { events_received: data.length } };
+  });
+  t.mock.method(Setting, "findOne", () => ({ lean: async () => null }));
+  await assert.rejects(submitIntake({}), { status: 409 });
+  const user = new User({ name: "Test", email: "test@example.invalid" });
+  const payment = new Payment({
+    user: user._id, clientTransactionId: randomUUID(), plan: "monthly", isPresale: true, accessMonths: 1,
+    amount: 37, bonusDays: 7, environment: "prod", isNewUser: true,
+    coachingCheckout: { basics: { name: "Test", city: "Guayaquil", country: "Ecuador" }, recurringConsentAt: new Date() },
+  });
+  t.mock.method(Payment.db, "transaction", fn => fn({}));
+  t.mock.method(Payment, "findOneAndUpdate", async (_query, update) => {
+    if (payment.status === "approved") return null;
+    return Object.assign(payment, update.$set);
+  });
+  t.mock.method(Payment, "findById", async () => payment);
+  t.mock.method(Payment, "updateOne", async () => ({}));
+  t.mock.method(User, "findById", () => ({ session: async () => user, then: fn => fn(user) }));
+  t.mock.method(user, "save", async () => user);
+  t.mock.method(CoachingIntake, "exists", async () => null);
+  t.mock.method(Subscription, "exists", async () => true);
+  t.mock.method(Subscription, "updateMany", async () => ({}));
+  t.mock.method(Subscription, "create", async data => data);
+  t.mock.method(require("../dist/helpers/email/coaching"), "sendCoachingWelcomeEmail", async () => {});
+  t.mock.method(require("../dist/services/presaleReminders.service"), "notePurchase", async () => {});
+  const data = { transactionId: 1, clientTransactionId: payment.clientTransactionId, statusCode: 3,
+    email: user.email, phoneNumber: "0000000000", document: "0000", optionalParameter4: "Test", currency: "USD", amount: 3700 };
+  await assert.rejects(confirmDirect(payment, 1, { ...data, amount: 100 }), { status: 409 });
+  assert.equal(sent.length, 0);
+  const first = await confirmDirect(payment, 1, data, "fixture");
+  const repeat = await confirmDirect(payment, 1, data, "fixture");
+  assert.equal(first.renewalActive, true);
+  assert.equal(first.accessUntil.toISOString(), "2027-02-18T05:00:00.000Z");
+  assert.deepEqual(repeat.accessUntil, first.accessUntil);
+  assert.equal(repeat.bonusDays, 7);
+  assert.deepEqual(sent.map(e => e.event_name), ["Purchase"]);
+  assert.equal(sent[0].custom_data.value, 37);
+  assert.deepEqual(sent[0].custom_data.content_ids, ["monthly"]);
 });

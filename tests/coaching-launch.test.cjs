@@ -21,7 +21,7 @@ const details = {
   email: "example@example.invalid", name: "Example Test", country: "Ecuador", city: "Guayaquil",
   trial: false, acceptedTerms: true, acceptedRecurring: true,
 };
-const presale = [["quarterly", 97, 3], ["semester", 177, 6], ["annual", 297, 12]];
+const presale = [["monthly", 37, 1], ["quarterly", 97, 3], ["semester", 177, 6], ["annual", 297, 12]];
 const regular = [["monthly", 37, 1], ["quarterly", 111, 3], ["semester", 246, 6], ["annual", 397, 12]];
 const catalog = response => response.plans.filter(p => p.available).map(p => [p.id, p.price, p.months]);
 
@@ -43,14 +43,21 @@ test("defaults, previous persisted launch and later admin edits", async t => {
     const last = await listPlans(beforeClose);
     assert.deepEqual(catalog(last), presale);
     assert.equal(last.trialDays, 0);
+    assert.deepEqual(last.plans.map(p => p.bonusDays), [7, 0, 0, 0]);
     assert.equal(last.presale.active, true);
     const next = await listPlans(closing);
     assert.deepEqual(catalog(next), regular);
     assert.equal(next.presale.active, false);
+    assert.equal(next.plans[0].bonusDays, 0);
     assert.equal(next.plans.some(p => p.isPresale), false);
   }
   value.regular.quarterly = 111;
   assert.deepEqual(catalog(await listPlans(opening)), [["annual", 297, 12]]);
+  value.presale.prices = { quarterly: 97, semester: 177, annual: 297 };
+  value.presale.deadline = new Date(+closing - 1).toISOString();
+  assert.deepEqual(catalog(await listPlans(opening)), presale);
+  value.presale.prices.quarterly = 99;
+  assert.equal((await listPlans(opening)).plans[0].available, false);
 });
 
 test("checkout, amount, questionnaire, access and renewal use the selected plan", async t => {
@@ -84,7 +91,9 @@ test("checkout, amount, questionnaire, access and renewal use the selected plan"
   t.mock.method(TrainingPlan, "findOne", async () => ({}));
 
   const order = (plan, expectedPrice, changes = {}) => checkoutDirect({ ...details, plan, expectedPrice, ...changes }, origin);
-  await assert.rejects(order("monthly", 37), { status: 409 });
+  await assert.rejects(order("monthly", 37, { trial: true }), { status: 409 });
+  await assert.rejects(order("monthly", 37, { expectedBonusDays: 0 }), { status: 409 });
+  await assert.rejects(completePaidIntake(String(user._id), {}), { status: 403 });
   await assert.rejects(order("quarterly", 97, { trial: true }), { status: 409 });
   await assert.rejects(order("semester", 177, { acceptedRecurring: false }), { status: 400 });
   await assert.rejects(order("reto", 97), { status: 400 });
@@ -106,6 +115,12 @@ test("checkout, amount, questionnaire, access and renewal use the selected plan"
     applyCoachingAccess(user, payment);
     const expiry = new Date(opening);
     expiry.setUTCMonth(expiry.getUTCMonth() + months);
+    if (plan === "monthly") {
+      assert.equal(box.bonusDays, 7);
+      assert.equal(payment.bonusDays, 7);
+      expiry.setUTCDate(expiry.getUTCDate() + 7);
+      assert.equal(expiry.toISOString(), "2027-02-18T05:00:00.000Z");
+    }
     assert.deepEqual(user.accessUntil, expiry);
     const sub = await createFromConfirmation(payment, {
       email: details.email, phoneNumber: "00000000", document: "0000", optionalParameter4: details.name,
@@ -125,10 +140,12 @@ test("checkout, amount, questionnaire, access and renewal use the selected plan"
   user.subscriptionStatus = "none";
   t.mock.timers.setTime(+closing);
   await assert.rejects(order("quarterly", 97), { status: 409 });
+  await assert.rejects(order("monthly", 37, { expectedBonusDays: 7 }), { status: 409 });
   for (const [plan, price, months] of regular) {
     const box = await order(plan, price);
     assert.equal(box.amount, price * 100);
     assert.equal(box.isPresale, false);
+    assert.equal(box.bonusDays, 0);
     assert.equal(box.accessMonths, months);
   }
 });

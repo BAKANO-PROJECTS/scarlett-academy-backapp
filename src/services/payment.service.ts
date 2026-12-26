@@ -34,7 +34,7 @@ function addMonths(date: Date, months: number): Date {
   return result;
 }
 
-export async function confirmPayment(id: string, clientTxId: string, cardToken?: string) {
+export async function confirmPayment(id: string, clientTxId: string, cardToken?: string, attribution?: import("./academyMeta.service").PurchaseContext) {
   try {
     if (typeof clientTxId !== "string" || typeof id !== "string" || !Number.isSafeInteger(Number(id)) || Number(id) <= 0) {
       throw new CustomError("Datos de pago inválidos", 400);
@@ -60,7 +60,7 @@ export async function confirmPayment(id: string, clientTxId: string, cardToken?:
 
     const payment = direct ?? await Payment.findOne({ clientTransactionId: clientTxId });
     if (!payment) throw new CustomError("Transaction not found", 404);
-    if (payment.coachingCheckout) return await confirmDirect(payment, Number(id), data, cardToken);
+    if (payment.coachingCheckout) return await confirmDirect(payment, Number(id), data, cardToken, attribution);
 
     // Recargar /pay-response no debe volver a sumar meses de acceso.
     const alreadyApproved = payment.status === "approved";

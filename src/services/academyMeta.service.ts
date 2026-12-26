@@ -35,20 +35,26 @@ export function validSignal(body: unknown): body is Signal {
 }
 
 // Nunca reenviar la URL del navegador, el cuestionario, la tarjeta ni el cuerpo de la petición.
-function context(req: Request, path: string) {
+export function purchaseContext(req: Request) {
   const ip = req.get("x-vercel-forwarded-for")?.split(",")[0].trim() ||
     req.get("x-real-ip") || req.ip;
   const { fbp, fbc } = req.body ?? {};
   return {
+    client_user_agent: req.get("user-agent")?.slice(0, 512),
+    ...(ip && isIP(ip) ? { client_ip_address: ip } : {}),
+    ...(typeof fbp === "string" && /^fb\.\d\.\d{13}\.\d{1,24}$/.test(fbp) ? { fbp } : {}),
+    ...(typeof fbc === "string" && /^fb\.\d\.\d{13}\.[a-zA-Z0-9_-]{1,400}$/.test(fbc) ? { fbc } : {}),
+  };
+}
+
+export type PurchaseContext = ReturnType<typeof purchaseContext> | false;
+
+function context(req: Request, path: string) {
+  return {
     event_time: Math.floor(Date.now() / 1000),
     action_source: "website",
     event_source_url: site + path,
-    user_data: {
-      client_user_agent: req.get("user-agent")?.slice(0, 512),
-      ...(ip && isIP(ip) ? { client_ip_address: ip } : {}),
-      ...(typeof fbp === "string" && /^fb\.\d\.\d{13}\.\d{1,24}$/.test(fbp) ? { fbp } : {}),
-      ...(typeof fbc === "string" && /^fb\.\d\.\d{13}\.[a-zA-Z0-9_-]{1,400}$/.test(fbc) ? { fbc } : {}),
-    },
+    user_data: purchaseContext(req),
   };
 }
 

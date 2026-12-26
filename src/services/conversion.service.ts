@@ -110,7 +110,6 @@ export async function recordEvent(event: Event, now = new Date()): Promise<Varia
     return record.variant;
   }
 
-  if (offer === "presale" && event.plan === "monthly") return null;
   const current = await latest(offer, today);
   if (!current) return null;
   const _id = visitKey(event.visitId, offer, current.decision.since);

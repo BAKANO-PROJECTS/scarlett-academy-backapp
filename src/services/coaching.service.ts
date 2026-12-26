@@ -27,6 +27,9 @@ export { getPrices, listPlans, updatePrices } from "./coaching/pricing";
 export { grantCoachingAccess, markIntakePaid } from "./coaching/access";
 
 export async function submitIntake(body: unknown) {
+  if ((await listPlans()).presale.active) {
+    throw new CustomError("Elige tu plan y completa el pago antes de responder el cuestionario.", 409);
+  }
   const b = (body ?? {}) as Record<string, unknown>;
   const basics = parseBasics(b.basics);
   const answers = parseAnswers(b.answers);
@@ -142,6 +145,7 @@ export async function checkout(intakeId: string, planInput: unknown, acceptedTer
           plan,
           amount,
           accessMonths: COACHING_PLANS[plan].months,
+          bonusDays: selected.bonusDays,
           isPresale: selected.isPresale,
           reference: `${planRef} - Scarlett Cordova`,
         },

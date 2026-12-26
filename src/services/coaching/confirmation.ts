@@ -10,6 +10,7 @@ import { User, type IUser } from "../../models/User";
 import { createFromConfirmation } from "../subscription.service";
 import { reverseVerification } from "../subscription/trial";
 import { applyCoachingAccess, trackCoachingAccess } from "./access";
+import type { PurchaseContext } from "../academyMeta.service";
 
 const SITE = "https://scarlettcordova.com";
 
@@ -27,6 +28,7 @@ export async function sendDirectWelcome(payment: IPayment, user: IUser, state?: 
   await sendCoachingWelcomeEmail({
     to: user.email, name: user.name, plan: payment.plan === "reto" ? "Reto" : COACHING_PLANS[payment.plan].name,
     loginUrl: SITE + "/login", accessUntil: user.accessUntil, password: null,
+    bonusDays: payment.bonusDays,
     direct: {
       ...(state ?? await directState(payment)),
       setupUrl: setup ? SITE + "/restablecer-contrasena?token=" + encodeURIComponent(user.resetToken!) : undefined,
@@ -47,6 +49,7 @@ export async function replayDirect(payment: IPayment, id: number) {
   return {
     status: payment.status, transactionId: id, trial: payment.isTrial, isNewUser: payment.isNewUser,
     email: user.email, accessUntil: user.accessUntil, emailSent: Boolean(payment.coachingCheckout?.welcomeSentAt),
+    bonusDays: payment.bonusDays ?? 0,
     // Una URL antigua de PayPhone no debe renovar el acceso al video.
     welcome: payment.updatedAt?.getTime() > Date.now() - 15 * 60_000 ? paidWelcome(payment, user.accessUntil) : null,
     ...await directState(payment),
@@ -92,6 +95,7 @@ async function recordConfirmation(payment: IPayment, id: number, statusCode: unk
 
 export async function confirmDirect(
   payment: IPayment, id: number, data: Record<string, unknown>, cardToken?: string,
+  attribution?: PurchaseContext,
 ) {
   if ((data.transactionId != null && data.transactionId !== id) ||
       (data.clientTransactionId != null && data.clientTransactionId !== payment.clientTransactionId) ||
@@ -120,13 +124,14 @@ export async function confirmDirect(
       console.error("[Coaching] No se pudo enviar el correo de acceso");
       return false;
     }),
-    trackCoachingAccess(user, claimed).catch(() => console.error("[Coaching] No se pudo medir la aprobación")),
+    trackCoachingAccess(user, claimed, attribution).catch(() => console.error("[Coaching] No se pudo medir la aprobación")),
   ]);
   if (emailSent) await Payment.updateOne({ _id: claimed._id }, { $set: { "coachingCheckout.welcomeSentAt": new Date() } })
     .catch(() => console.error("[Coaching] No se pudo registrar el envío del correo"));
   return {
     status: claimed.status, transactionId: id, trial: claimed.isTrial, isNewUser: claimed.isNewUser,
     email: user.email, accessUntil: user.accessUntil, emailSent, ...state,
+    bonusDays: claimed.bonusDays ?? 0,
     welcome: paidWelcome(claimed, user.accessUntil),
   };
 }

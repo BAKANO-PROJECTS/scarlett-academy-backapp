@@ -56,6 +56,7 @@ export async function sendCoachingWelcomeEmail(input: {
   name: string;
   plan: string;
   accessUntil: Date;
+  bonusDays?: number;
   password: string | null;
   loginUrl: string;
   direct?: {
@@ -126,7 +127,10 @@ export async function sendCoachingWelcomeEmail(input: {
       <tr><td style="padding:32px 32px 8px;">
         <div style="font:700 11px Arial,sans-serif;letter-spacing:1.5px;text-transform:uppercase;color:#90323D;">Asesoría ${escapeHtml(input.plan)}</div>
         <h1 style="margin:10px 0 0;font:400 34px/1.1 Georgia,'Times New Roman',serif;color:#5E0B15;">¡Bienvenida${firstName ? `, ${firstName}` : ""}!</h1>
-        <p style="margin:14px 0 0;font:15px/1.6 Arial,sans-serif;color:#4D3B33;">Tu pago está confirmado y tu asesoría está activa hasta el <strong style="color:#5E0B15;">${until}</strong>.</p>
+        <p style="margin:14px 0 0;font:15px/1.6 Arial,sans-serif;color:#4D3B33;">Tu pago está confirmado. ${input.bonusDays
+          ? "Tu primer mes cuenta desde el 11 de enero de 2027 e incluye una semana extra de regalo. "
+          : ""}Tu acceso llega hasta el <strong style="color:#5E0B15;">${until}</strong>.${input.bonusDays && input.direct?.renewalActive
+          ? " Ese día se renueva tu plan mensual, salvo que lo canceles antes." : ""}</p>
       </td></tr>
       <tr><td style="padding:24px 32px 8px;font:700 11px Arial,sans-serif;letter-spacing:1.5px;text-transform:uppercase;color:#7A6A5D;">Lo que sigue</td></tr>
       ${input.direct

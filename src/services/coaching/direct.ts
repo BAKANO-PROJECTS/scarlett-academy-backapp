@@ -53,7 +53,8 @@ export async function checkoutDirect(body: unknown, requestOrigin?: string, ip?:
     throw new CustomError("La preventa requiere el pago completo. Actualiza la página para continuar.", 409);
   }
   const plan = plans.find(p => p.id === b.plan);
-  if (!plan?.available || plan.price !== b.expectedPrice || !Number.isFinite(plan.price) || plan.price <= 0) {
+  if (!plan?.available || plan.price !== b.expectedPrice || !Number.isFinite(plan.price) || plan.price <= 0 ||
+      (b.expectedBonusDays !== undefined && b.expectedBonusDays !== plan.bonusDays)) {
     throw new CustomError("La oferta cambió. Actualiza el precio antes de continuar.", 409);
   }
   const existing = await User.findOne({ email }).select("accessUntil trialUsedAt isVerified role subscriptionStatus");
@@ -72,6 +73,7 @@ export async function checkoutDirect(body: unknown, requestOrigin?: string, ip?:
       plan: plan.id,
       amount: b.trial ? TRIAL_VERIFY_AMOUNT : plan.price,
       accessMonths: b.trial ? 0 : plan.months,
+      bonusDays: b.trial ? 0 : plan.bonusDays,
       trialPriceCents: b.trial ? Math.round(plan.price * 100) : undefined,
       isPresale: plan.isPresale,
       reference: b.trial ? `Verificacion - prueba ${TRIAL_DAYS} dias Asesoria ${plan.name}` : `Asesoria ${plan.name} - Scarlett Cordova`,

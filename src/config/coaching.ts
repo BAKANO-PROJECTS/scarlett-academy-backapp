@@ -15,17 +15,18 @@ export const COACHING_PLANS: Record<CoachingPlanId, { name: string; months: numb
 
 /** El acceso se activa tras el pago. Los meses de preventa se cuentan desde el lanzamiento. */
 export const COACHING_LAUNCH = "2027-01-11T00:00:00-05:00";
+export const MONTHLY_LAUNCH_BONUS_DAYS = 7;
 
 /** Último instante incluido, en hora de Ecuador continental. */
 export const DEFAULT_PRESALE = {
   deadline: "2027-01-11T23:59:59.999-05:00",
-  prices: { quarterly: 97, semester: 177, annual: 297 } as Partial<Record<CoachingPlanId, number>>,
+  prices: { monthly: 37, quarterly: 97, semester: 177, annual: 297 } as Partial<Record<CoachingPlanId, number>>,
   /** Mientras dure la preventa, solo se venden los planes que están en preventa. */
   onlyPresale: true,
 };
 
 /** Versión de los términos de /terminos que acepta la clienta al pagar. */
-export const TERMS_VERSION = "2026-12-21";
+export const TERMS_VERSION = "2026-12-26";
 
 export const OPTIONS = {
   goal: ["fat_loss", "muscle", "both", "strength"],

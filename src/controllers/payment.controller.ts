@@ -1,4 +1,5 @@
 import { canMeasure } from "./conversion.controller";
+import { purchaseContext } from "../services/academyMeta.service";
 import { trackPurchase } from "../services/conversion.service";
 import { Request, Response, NextFunction } from "express";
 import { AuthRequest } from "../types/AuthRequest";
@@ -74,6 +75,7 @@ export async function confirm(req: Request, res: Response, next: NextFunction) {
       id as string,
       clientTransactionId as string,
       typeof ctoken === "string" && ctoken ? ctoken : undefined,
+      !canMeasure(req) || req.body?.measurement === false ? false : purchaseContext(req),
     );
     // Solo una confirmación directa aprobada y con vínculo previo puede sumar una compra.
     if (result.status === "approved" && "trial" in result && result.trial === false && canMeasure(req)) {

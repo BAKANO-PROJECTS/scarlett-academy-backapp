@@ -26,6 +26,8 @@ export interface IPayment extends Document {
   isPresale: boolean;
   /** Meses de acceso otorgados por esta compra. */
   accessMonths: number;
+  /** Días adicionales del primer período, fijados al preparar la compra. */
+  bonusDays?: number;
   /** Entorno de Payphone usado ("test" | "prod"). */
   environment: string;
   payphoneTransactionId: number | null;
@@ -76,6 +78,7 @@ const paymentSchema = new Schema<IPayment>(
     },
     isPresale: { type: Boolean, default: false },
     accessMonths: { type: Number, default: 3 },
+    bonusDays: { type: Number, default: 0, min: 0, max: 7 },
     environment: { type: String, enum: ["test", "prod"], default: "prod" },
     payphoneTransactionId: { type: Number, default: null },
     clientTransactionId: { type: String, required: true, unique: true },

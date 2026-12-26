@@ -36,7 +36,9 @@ export function reminderMessage(lead: Reminder, catalog: Catalog, now: Date, end
     timeZone: "America/Guayaquil", day: "numeric", month: "long",
     ...(time ? { hour: "2-digit", minute: "2-digit", hourCycle: "h23" as const } : {}),
   });
-  const prices = offers.map(p => p.name + " · " + p.months + " meses por <strong>$" + p.price +
+  const prices = offers.map(p => p.bonusDays
+    ? p.name + " · 1 mes por <strong>$" + p.price + "</strong> y una semana extra de regalo en el primer período."
+    : p.name + " · " + p.months + " meses por <strong>$" + p.price +
     "</strong> (precio normal $" + p.regularPrice + ")").join("<br>");
   const starts = +now < Date.parse(COACHING_LAUNCH)
     ? "Si compras ahora, los meses de tu nuevo plan cuentan desde el " + date(Date.parse(COACHING_LAUNCH)) + "."

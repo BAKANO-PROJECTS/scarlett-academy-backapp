@@ -57,7 +57,7 @@ test("atomic review, anonymous attribution, repeat checkouts, separate offers an
   const results = await Promise.all(Array.from({ length: 8 }, () => send(tagged).then(r => r.json())));
   for (const result of results) assert.deepEqual(result, { data: { variant: "control" } });
   assert.equal(await ConversionReview.countDocuments(), 1);
-  await send(select);
+  assert.equal((await send({ ...select, plan: "monthly" })).status, 200);
   await send({ ...select, plan: "quarterly" });
   const tx = "prod-vip-" + randomBytes(16).toString("hex");
   const presale = (await summary()).offer === "presale";
@@ -70,7 +70,7 @@ test("atomic review, anonymous attribution, repeat checkouts, separate offers an
   trackPurchase(tx);
   await Promise.all(pending);
   const saved = await ConversionVisit.findOne().lean();
-  assert.equal(saved.selectedPlan, "semester");
+  assert.equal(saved.selectedPlan, "monthly");
   assert.equal(saved.attempts.length, 2);
   assert.ok(!JSON.stringify(saved).includes(tx) && !JSON.stringify(saved).includes(view.visitId));
   assert.deepEqual((await summary()).stats.control, { views: 1, selections: 1, checkouts: 1, purchases: 1 });

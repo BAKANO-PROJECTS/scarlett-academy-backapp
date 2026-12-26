@@ -30,7 +30,7 @@ export interface Reminder {
 const schema = new Schema<Reminder>({
   _id: String,
   email: { type: String, required: true, trim: true, lowercase: true, index: true },
-  plan: { type: String, enum: ["quarterly", "semester", "annual"] },
+  plan: { type: String, enum: ["monthly", "quarterly", "semester", "annual"] },
   source: { type: String, required: true, enum: ["plans", "checkout"] },
   consentAt: { type: Date, required: true },
   consentVersion: { type: String, required: true },

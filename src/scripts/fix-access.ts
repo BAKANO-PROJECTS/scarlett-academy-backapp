@@ -35,7 +35,7 @@ async function main() {
       .lean(),
   ]);
 
-  type PaymentLike = { plan: PaymentPlan; date: Date; isPresale?: boolean };
+  type PaymentLike = { plan: PaymentPlan; date: Date; isPresale?: boolean; bonusDays?: number };
 
   const candidates: PaymentLike[] = [];
   if (latestPayphone) {
@@ -43,6 +43,7 @@ async function main() {
       plan: latestPayphone.plan,
       date: new Date(latestPayphone.updatedAt),
       isPresale: latestPayphone.isPresale,
+      bonusDays: latestPayphone.bonusDays,
     });
   }
   if (latestManual) {
@@ -63,6 +64,7 @@ async function main() {
   const base = latest.isPresale && latest.plan !== "reto" && latest.date < new Date(COACHING_LAUNCH)
     ? new Date(COACHING_LAUNCH) : latest.date;
   const newAccessUntil = addMonths(base, planMonths(latest.plan));
+  newAccessUntil.setUTCDate(newAccessUntil.getUTCDate() + (latest.bonusDays ?? 0));
 
   console.log("Usuario:", user.email);
   console.log("Plan usado:", latest.plan);

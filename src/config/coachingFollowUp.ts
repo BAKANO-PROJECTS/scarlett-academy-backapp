@@ -66,7 +66,7 @@ export interface FollowUpContext {
   coupon: { code: string; percent: number; validUntil: string } | null;
   hasPresale: boolean;
   /** Modo "solo preventa": sin cupones, los correos 7–15 empujan la preventa. */
-  presaleOnly?: { offers: { name: string; price: number; regularPrice: number }[]; until: string } | null;
+  presaleOnly?: { offers: { name: string; price: number; regularPrice: number; bonusDays?: number }[]; until: string } | null;
 }
 
 export interface FollowUpCopy {
@@ -77,7 +77,8 @@ export interface FollowUpCopy {
 }
 
 function presaleCopy(day: number, n: string, goal: string, p: NonNullable<FollowUpContext["presaleOnly"]>): FollowUpCopy {
-  const prices = p.offers.map(o => `${o.name} <strong>$${o.price}</strong> (normal $${o.regularPrice})`).join(" · ");
+  const prices = p.offers.map(o => `${o.name} <strong>$${o.price}</strong>` +
+    (o.bonusDays ? " + una semana extra en el primer mes" : ` (normal $${o.regularPrice})`)).join(" · ");
   const line = `La preventa termina el ${p.until}, al finalizar el día en Ecuador. Después aplican los precios normales para nuevas compras.`;
   const copies: Record<number, [string, string]> = {
     7: [`${n}, la preventa termina el ${p.until}`, "Elige cuánto tiempo quieres entrenar con Scarlett."],
