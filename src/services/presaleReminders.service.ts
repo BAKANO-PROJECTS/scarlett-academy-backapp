@@ -1,7 +1,7 @@
 import { createHmac, randomBytes } from "node:crypto";
 import { setTimeout as pause } from "node:timers/promises";
 import { DEFAULT_PRESALE, type CoachingPlanId } from "../config/coaching";
-import { GUIDANCE, HOUR, nextGuidance, nextReminder, reminderMessage } from "../config/presaleReminders";
+import { DIRECT_GUIDANCE, GUIDE_VERSIONS, GUIDANCE, HOUR, nextGuidance, nextReminder, reminderMessage } from "../config/presaleReminders";
 import { CustomError } from "../errors/customError.error";
 import { sendCoachingFollowUpEmail } from "../helpers/email.helper";
 import { CoachingIntake } from "../models/CoachingIntake";
@@ -17,7 +17,7 @@ export function parseRequest(input: unknown) {
   const body = (input ?? {}) as Record<string, unknown>;
   const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
   const plan = body.plan;
-  const guidance = body.consentVersion === GUIDANCE;
+  const guidance = typeof body.consentVersion === "string" && GUIDE_VERSIONS.includes(body.consentVersion);
   const focus = body.focus;
   if (body.consent !== true || (body.consentVersion !== undefined && !guidance) ||
       (focus !== undefined && (!guidance || typeof focus !== "string" || !["casa", "gym", "gluteos", "progreso", "seguimiento"].includes(focus))) ||
@@ -28,7 +28,7 @@ export function parseRequest(input: unknown) {
     throw new CustomError("Revisa el correo y la solicitud de avisos.", 400);
   }
   return { email, plan: plan as CoachingPlanId | undefined, source: body.source,
-    ...(guidance ? { consentVersion: GUIDANCE, focus: focus as string | undefined } : {}) };
+    ...(guidance ? { consentVersion: body.consentVersion as string, focus: focus as string | undefined } : {}) };
 }
 
 async function suppressed(email: string, now: Date) {
@@ -47,7 +47,8 @@ export async function requestReminders(input: unknown, address: string, now = ne
   const secret = process.env.CRON_SECRET;
   if (!secret || !process.env.RESEND_API_KEY || !process.env.RESEND_FROM_EMAIL) throw new CustomError("Avisos no disponibles.", 503);
   const { presale, plans } = await listPlans(now);
-  const guidance = lead.consentVersion === GUIDANCE;
+  const guidance = !!lead.consentVersion;
+  const direct = lead.consentVersion === DIRECT_GUIDANCE;
   if (guidance && !process.env.GUIDANCE_REPLY_SECRET) throw new CustomError("Avisos no disponibles.", 503);
   if ((!guidance && (+now > cutoff || !presale.active)) ||
       !plans.some(p => p.available && (guidance || p.isPresale) && (!lead.plan || p.id === lead.plan))) {
@@ -58,20 +59,22 @@ export async function requestReminders(input: unknown, address: string, now = ne
   if (await PresaleReminder.countDocuments({ networkKey }).limit(12) >= 12) throw new CustomError("Intenta más tarde.", 429);
   if (await suppressed(lead.email, now)) return;
   const _id = reminderId(lead.email);
-  const data = { ...lead, consentAt: now, consentVersion: guidance ? GUIDANCE : version, networkKey,
+  const data = { ...lead, consentAt: now, consentVersion: lead.consentVersion ?? version, networkKey,
     token: randomBytes(32).toString("hex"), expiresAt: new Date(guidance ? +now + 48 * HOUR : Math.min(cutoff, Date.parse(presale.deadline))),
-    nextAt: now, step: 1, attempts: 0, sentAt: [] };
+    nextAt: now, step: direct ? 2 : 1, attempts: 0, sentAt: [], ...(direct ? { confirmedAt: now } : {}) };
   const result = await PresaleReminder.updateOne({ _id }, { $setOnInsert: data }, { upsert: true, runValidators: true });
-  if (result.upsertedCount === 1) return lead;
+  if (result.upsertedCount === 1) return { ...lead, withdrawalToken: direct ? data.token : undefined };
   // Una solicitud nueva y explícita puede ampliar el consentimiento anterior.
   // Un clic repetido nunca reactiva una baja ni reinicia un calendario activo.
   if (guidance) {
     const previous = await PresaleReminder.updateOne({
-      _id, consentVersion: version, unsubscribedAt: null, purchasedAt: null, repliedAt: null,
+      _id, consentVersion: { $in: direct ? [version, GUIDANCE] : [version] }, confirmedAt: null,
+      unsubscribedAt: null, purchasedAt: null, repliedAt: null,
       stopped: { $in: [null, "complete"] },
-    }, { $set: { consentVersion: GUIDANCE, consentAt: now, expiresAt: data.expiresAt,
-      focus: lead.focus, nextAt: now, step: 1, attempts: 0, stopped: null } });
-    if (previous.modifiedCount) return lead;
+    }, { $set: { consentVersion: data.consentVersion, consentAt: now, expiresAt: data.expiresAt,
+      focus: lead.focus, nextAt: now, step: data.step, attempts: 0, stopped: null,
+      ...(direct ? { confirmedAt: now } : {}) } });
+    if (previous.modifiedCount) return { ...lead, withdrawalToken: undefined };
   }
   return undefined;
 }
@@ -103,7 +106,7 @@ export async function unsubscribeReminder(token: unknown, now = new Date()) {
 
 export async function notePurchase(email: string, now = new Date()) {
   await PresaleReminder.updateOne({ _id: reminderId(email), purchasedAt: null, consentAt: { $lte: now },
-    $or: [{ consentVersion: GUIDANCE }, { expiresAt: { $gte: now } }] },
+    $or: [{ consentVersion: { $in: GUIDE_VERSIONS } }, { expiresAt: { $gte: now } }] },
     { $set: { purchasedAt: now, nextAt: null, stopped: "purchase" } });
 }
 
@@ -113,7 +116,7 @@ async function deliver(lead: Reminder, catalog: Awaited<ReturnType<typeof listPl
   const match = { ...eligible, _id: lead._id, step: lead.step, nextAt: lead.nextAt, consentVersion: lead.consentVersion };
   const stop = (stopped: Reminder["stopped"]) =>
     PresaleReminder.updateOne(match, { $set: { nextAt: null, stopped } });
-  const guidance = lead.consentVersion === GUIDANCE;
+  const guidance = GUIDE_VERSIONS.includes(lead.consentVersion);
   const end = guidance ? Date.parse(catalog.presale.deadline) : Math.min(+lead.expiresAt, Date.parse(catalog.presale.deadline));
   if (!guidance && (!catalog.presale.active || +now > end || lead.step > 5 || lead.sentAt.length >= 5)) {
     await stop("complete");
@@ -156,7 +159,7 @@ export async function dispatchReminders(clock = () => new Date()) {
     const lead = await PresaleReminder.findOneAndUpdate(
       { ...eligible, nextAt: { $type: "date", $lte: now },
         $or: [{ consentVersion: version, expiresAt: { $gte: now } },
-          { consentVersion: GUIDANCE, confirmedAt: { $ne: null } },
+          { consentVersion: { $in: GUIDE_VERSIONS }, confirmedAt: { $ne: null } },
           { consentVersion: GUIDANCE, confirmedAt: null, expiresAt: { $gte: now } }] },
       { $set: { nextAt: new Date(+now + 10 * 60_000) } },
       { new: true, sort: { nextAt: 1 } },

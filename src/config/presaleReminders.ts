@@ -7,6 +7,8 @@ type Catalog = Awaited<ReturnType<typeof listPlans>>;
 export const SITE = "https://scarlettcordova.com";
 export const API = "https://scarlett-academy-backapp.vercel.app/api";
 export const GUIDANCE = "guia-pesas-v2";
+export const DIRECT_GUIDANCE = "guia-pesas-v3";
+export const GUIDE_VERSIONS = [GUIDANCE, DIRECT_GUIDANCE];
 export const REPLY_TO = "scarlett@scarlettcordova.com";
 
 // Saltar los hitos que se solapan. Jamás recuperar de golpe los envíos vencidos.
@@ -31,7 +33,7 @@ const messages = [
 ];
 
 export function reminderMessage(lead: Reminder, catalog: Catalog, now: Date, end: number) {
-  if (lead.consentVersion === GUIDANCE) return guidanceMessage(lead, catalog, now);
+  if (GUIDE_VERSIONS.includes(lead.consentVersion)) return guidanceMessage(lead, catalog, now);
   const offers = catalog.plans.filter(p => p.available && p.isPresale && (!lead.plan || p.id === lead.plan));
   if (!offers.length) return null;
   const [subject, title, intro] = messages[lead.step - 1];
@@ -62,8 +64,8 @@ export function reminderMessage(lead: Reminder, catalog: Catalog, now: Date, end
   };
 }
 
-// El primer envío comprueba que la dirección pertenece a quien pidió la guía.
-// Con la confirmación, enviamos a los días 1, 3 y 7 y después cada dos semanas.
+// El alta directa comienza con la guía. Los siguientes envíos son a los
+// dos y seis días, con una pausa de dos semanas entre los temas posteriores.
 export function nextGuidance(lead: Reminder, sent: Date, end: number) {
   if (!lead.confirmedAt) return null;
   const delays = [0, 24, 48, 96];
@@ -98,6 +100,7 @@ function guidanceMessage(lead: Reminder, catalog: Catalog, now: Date) {
   const closing = catalog.presale.active && !!lead.closingAt && +lead.closingAt === deadline - 24 * HOUR &&
     +now < deadline && +now >= +lead.closingAt && (lead.sentAt.at(-1)?.getTime() ?? 0) < +lead.closingAt;
   const [title, intro] = topics[(lead.step - 2 + topics.length) % topics.length];
+  const first = lead.step === 2;
   const confirm = !lead.confirmedAt;
   const focus = lead.focus || "gym";
   const url = new URL(confirm ? API + "/coaching/reminders/confirm" : SITE + "/preventa");
@@ -123,9 +126,10 @@ function guidanceMessage(lead: Reminder, catalog: Catalog, now: Date) {
       "Recibirás tres correos la primera semana, un aviso de cierre si hay preventa y después un correo cada dos semanas. Puedes darte de baja en cualquier momento."],
     cta: "Confirmar mi solicitud",
   } : {
-    subject: closing ? "Cierre de preventa de Scarlett Academy" : title + " · Scarlett Academy",
-    title: closing ? "Último día de preventa" : title,
+    subject: closing ? "Cierre de preventa de Scarlett Academy" : first ? "Tu guía de pesas con Scarlett" : title + " · Scarlett Academy",
+    title: closing ? "Último día de preventa" : first ? "Tu primera sesión con pesas" : title,
     paragraphs: [closing ? "El precio de preventa termina el " + date(deadline) + " a las 23:59 en Ecuador." : intro,
+      first ? "Te muestro un ejemplo de rutina con tres ejercicios, series y repeticiones. En tu plan, la academia te guía en cada descanso y te sugiere la próxima carga." : "",
       offer, +now < Date.parse(COACHING_LAUNCH) ? "Tu plan empieza el " + date(Date.parse(COACHING_LAUNCH)) + "." : "Tu plan empieza al confirmar el pago.",
       "Pagas el período completo por PayPhone. La renovación automática se puede cancelar en Mi cuenta → Pagos."],
     cta: lead.plan || closing ? "Ver mi plan" : "Ver una rutina de ejemplo",

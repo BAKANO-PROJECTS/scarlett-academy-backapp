@@ -8,7 +8,7 @@ const { PresaleReminder, reminderId } = require("../dist/models/PresaleReminder"
 const { CoachingIntake } = require("../dist/models/CoachingIntake");
 const { Payment } = require("../dist/models/Payment");
 const { User } = require("../dist/models/User");
-const { HOUR, nextReminder, reminderMessage, nextGuidance, GUIDANCE } = require("../dist/config/presaleReminders");
+const { HOUR, nextReminder, reminderMessage, nextGuidance, GUIDANCE, DIRECT_GUIDANCE } = require("../dist/config/presaleReminders");
 const { listPlans } = require("../dist/services/coaching/pricing");
 const { Setting } = require("../dist/models/Setting");
 const { parseRequest, requestReminders, dispatchReminders, notePurchase, reminderSummary } =
@@ -177,6 +177,31 @@ test("guía confirmada, fechas separadas, precio vigente y cero envíos posterio
   });
   assert.ok(await confirmGuidance(lead.token, first));
   await stopOnReply(lead.email, first);
+});
+
+test("la casilla de autorización activa la guía sin confirmación adicional", async t => {
+  const body = { ...request, consentVersion: DIRECT_GUIDANCE, focus: "casa", plan: "monthly" };
+  assert.throws(() => parseRequest({ ...body, consent: false }), { status: 400 });
+  process.env.CRON_SECRET = process.env.RESEND_API_KEY = process.env.GUIDANCE_REPLY_SECRET = "test-only";
+  process.env.RESEND_FROM_EMAIL = "test@example.invalid";
+  t.mock.method(Setting, "findOne", () => ({ lean: async () => null }));
+  t.mock.method(PresaleReminder, "countDocuments", () => ({ limit: async () => 0 }));
+  t.mock.method(CoachingIntake, "exists", async () => null);
+  t.mock.method(User, "findOne", () => ({ select() { return this; }, lean: async () => null }));
+  let lead;
+  t.mock.method(PresaleReminder, "updateOne", async (_, update) => {
+    lead = update.$setOnInsert;
+    return { upsertedCount: 1 };
+  });
+  const receipt = await requestReminders(body, "local", first);
+  assert.equal(receipt.withdrawalToken, lead.token);
+  assert.equal(lead.confirmedAt, first);
+  assert.equal(lead.nextAt, first);
+  const message = reminderMessage({ ...lead, _id: reminderId(lead.email) }, await listPlans(first), first, end);
+  assert.equal(message.copy.subject, "Tu guía de pesas con Scarlett");
+  assert.match(message.ctaUrl, /preventa\?enfoque=casa&plan=monthly/);
+  assert.doesNotMatch(message.ctaUrl, /confirm|token/);
+  assert.equal(nextGuidance(lead, first, end).at, +first + 48 * HOUR);
 });
 
 test("un correo entrante solo puede pausar avisos desde el canal autenticado", async t => {

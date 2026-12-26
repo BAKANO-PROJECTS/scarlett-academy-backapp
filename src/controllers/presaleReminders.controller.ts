@@ -17,7 +17,7 @@ export async function request(req: Request, res: Response) {
   try {
     const created = await requestReminders(req.body, address);
     if (created && canMeasure(req) && req.body?.measurement !== false) reminderLead(req, created.email, created.source);
-    res.status(202).json({ data: { accepted: true }, message: "Solicitud recibida." });
+    res.status(202).json({ data: { accepted: true, withdrawalToken: created?.withdrawalToken }, message: "Solicitud recibida." });
   } catch (e) {
     if (e instanceof CustomError) res.status(e.status).json({ message: e.message });
     else res.sendStatus(503);
@@ -28,7 +28,7 @@ export async function unsubscribe(req: Request, res: Response) {
   res.set({ "Cache-Control": "no-store", "Referrer-Policy": "no-referrer", "X-Robots-Tag": "noindex" });
   if (req.method === "HEAD") return void res.sendStatus(200);
   try {
-    const valid = await unsubscribeReminder(req.query.t);
+    const valid = await unsubscribeReminder(req.query.t ?? req.body?.token);
     res.status(valid ? 200 : 404).type("text/plain").send(valid
       ? "Ya no recibirás avisos de Scarlett Academy. Tu cuenta y tus compras siguen igual."
       : "Enlace no válido.");
