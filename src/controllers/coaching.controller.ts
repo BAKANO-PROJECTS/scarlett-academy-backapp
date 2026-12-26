@@ -1,6 +1,7 @@
 import { measureCheckout } from "../services/academyMeta.service";
 import { canMeasure } from "./conversion.controller";
 import { trackCheckout } from "../services/conversion.service";
+import { notifyCheckout } from "../services/coaching/checkoutNotice";
 import { Request, Response, NextFunction } from "express";
 import { successResponse } from "../helpers/response.helper";
 import { CustomError } from "../errors/customError.error";
@@ -34,8 +35,9 @@ export async function checkoutDirect(req: Request, res: Response, next: NextFunc
   try {
     const measure = canMeasure(req) && req.body?.measurement !== false;
     const box = await coachingService.checkoutDirect(req.body, requestOrigin(req), clientIp(req), measure);
-    if (req.body?.trial === false && box.environment === "prod" && canMeasure(req)) {
-      trackCheckout(req.body.visitId, box.clientTransactionId, box.isPresale);
+    if (!req.body.trial && box.environment === "prod") {
+      const tracking = measure ? trackCheckout(req.body.visitId, box.clientTransactionId, box.isPresale) : undefined;
+      notifyCheckout(box.clientTransactionId, tracking);
     }
     const metaCheckoutId = measure && box.environment === "prod" && !req.body.trial
       ? measureCheckout(req, req.body.plan, box.displayAmount, box.isNewUser ? box.email : undefined) : undefined;
@@ -68,6 +70,7 @@ export async function submit(req: Request, res: Response, next: NextFunction) {
 export async function checkout(req: Request, res: Response, next: NextFunction) {
   try {
     const result = await coachingService.checkout(String(req.params.id), req.body?.plan, req.body?.acceptedTerms, requestOrigin(req), req.body?.coupon, req.body?.acceptedRecurring, clientIp(req), req.body?.trial === true, req.body?.expectedPrice);
+    if (result.environment === "prod" && !req.body.trial) notifyCheckout(result.clientTransactionId);
     const metaCheckoutId = result.environment === "prod" && !req.body.trial && canMeasure(req) && req.body.measurement !== false
       ? measureCheckout(req, req.body.plan, result.displayAmount) : undefined;
     successResponse(res, { ...result, metaCheckoutId }, "Coaching payment box prepared");

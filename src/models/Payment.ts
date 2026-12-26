@@ -24,6 +24,7 @@ export interface IPayment extends Document {
   status: "pending" | "approved" | "failed" | "canceled";
   /** true si se cobró el precio de preventa. */
   isPresale: boolean;
+  checkoutNotice?: "pending" | "sent";
   /** Meses de acceso otorgados por esta compra. */
   accessMonths: number;
   /** Días adicionales del primer período, fijados al preparar la compra. */
@@ -77,6 +78,7 @@ const paymentSchema = new Schema<IPayment>(
       default: "pending",
     },
     isPresale: { type: Boolean, default: false },
+    checkoutNotice: { type: String, enum: ["pending", "sent"] },
     accessMonths: { type: Number, default: 3 },
     bonusDays: { type: Number, default: 0, min: 0, max: 7 },
     environment: { type: String, enum: ["test", "prod"], default: "prod" },

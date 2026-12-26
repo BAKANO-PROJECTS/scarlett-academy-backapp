@@ -1,4 +1,5 @@
 import { reminderLead } from "../services/academyMeta.service";
+import { retryCheckoutNotices } from "../services/coaching/checkoutNotice";
 import { canMeasure } from "./conversion.controller";
 import type { Request, Response } from "express";
 import { CustomError } from "../errors/customError.error";
@@ -40,7 +41,10 @@ export async function dispatch(req: Request, res: Response) {
     return void res.sendStatus(401);
   }
   try {
-    const result = await dispatchReminders();
+    const [result] = await Promise.all([
+      dispatchReminders(),
+      retryCheckoutNotices().catch(() => console.warn("[Asesorías] No se pudo revisar la cola de avisos")),
+    ]);
     if (result.failed) console.warn("[Preventa] Errores de envío", result.failed);
     res.json(result);
   } catch { res.sendStatus(503); }

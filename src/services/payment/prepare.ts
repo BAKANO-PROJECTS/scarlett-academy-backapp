@@ -95,6 +95,8 @@ async function preparePaymentRecord(
     amount: offer.amount,
     currency: "USD",
     isPresale: offer.isPresale,
+    checkoutNotice: process.env.VERCEL_ENV === "production" && environment === "prod" &&
+      offer.plan !== "reto" && !offer.trialPriceCents ? "pending" : undefined,
     accessMonths: offer.accessMonths,
     bonusDays: offer.bonusDays ?? 0,
     environment,

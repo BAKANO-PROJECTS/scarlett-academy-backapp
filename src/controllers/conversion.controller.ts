@@ -1,6 +1,6 @@
 import { reminderSummary } from "../services/presaleReminders.service";
 import type { Request, Response } from "express";
-import { recordEvent, summary, validEvent } from "../services/conversion.service";
+import { recentCheckouts, recordEvent, summary, validEvent } from "../services/conversion.service";
 
 const origins = new Set(["https://scarlettcordova.com", "https://www.scarlettcordova.com"]);
 const robots = /bot|prerender|playwright|crawler|spider|slurp|headless|lighthouse|pagespeed|facebookexternalhit|meta-external|preview|curl\/|wget\/|python-requests/i;
@@ -39,8 +39,10 @@ export async function record(req: Request, res: Response) {
 export async function adminSummary(_req: Request, res: Response) {
   res.set("Cache-Control", "no-store");
   try {
-    const [report, reminders] = await Promise.all([summary(), reminderSummary()]);
-    res.json({ data: { ...report, reminders } });
+    const [report, reminders, checkouts] = await Promise.all([
+      summary(), reminderSummary(), recentCheckouts().catch(() => null),
+    ]);
+    res.json({ data: { ...report, reminders, checkouts } });
   } catch {
     res.sendStatus(503);
   }

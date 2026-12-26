@@ -8,6 +8,59 @@ const { isolatedMongo } = require("./isolated-mongo.cjs");
 const { createApp } = require("../dist/app");
 const { validEvent, recordEvent, summary, trackCheckout, trackPurchase } = require("../dist/services/conversion.service");
 const { ConversionVisit, ConversionReview } = require("../dist/models/Conversion");
+const { Payment } = require("../dist/models/Payment");
+const { recentCheckouts } = require("../dist/services/conversion.service");
+const { deliverCheckoutNotice } = require("../dist/services/coaching/checkoutNotice");
+const mail = require("../dist/helpers/email/client");
+
+test("el aviso de cada intento se reintenta con la misma clave y excluye pruebas y datos personales", async t => {
+  const tx = "prod-vip-" + randomBytes(16).toString("hex");
+  const messages = [];
+  let pending = true;
+  t.mock.method(Payment, "findOne", filter => {
+    assert.equal(filter.environment, "prod");
+    assert.deepEqual(filter.isTrial, { $ne: true });
+    return { lean: async () => pending ? { createdAt: new Date("2026-12-26T21:02:34Z"), plan: "monthly", amount: 37 } : null };
+  });
+  t.mock.method(ConversionVisit, "findOne", () => ({ maxTimeMS() { return this }, lean: async () => ({ channel: "meta", creative: "SC20" }) }));
+  t.mock.method(Payment, "updateOne", async (_, update) => { pending = update.$set.checkoutNotice !== "sent"; });
+  t.mock.method(mail, "getSender", () => "test@example.invalid");
+  t.mock.method(mail, "getResend", () => ({ emails: { send: async (message, options) => {
+    messages.push({ message, key: options.idempotencyKey });
+    return { error: messages.length === 1 ? {} : null };
+  } } }));
+  process.env.VERCEL_ENV = "preview";
+  await deliverCheckoutNotice(tx);
+  assert.equal(messages.length, 0);
+  process.env.VERCEL_ENV = "production";
+  await assert.rejects(deliverCheckoutNotice(tx));
+  assert.equal(pending, true);
+  await deliverCheckoutNotice(tx);
+  await deliverCheckoutNotice(tx);
+  assert.equal(messages.length, 2);
+  assert.deepEqual(messages[0], messages[1]);
+  assert.equal(messages[1].message.to, "diego@bakano.ec");
+  assert.match(messages[1].message.text, /16:02:34/);
+  assert.match(messages[1].message.text, /SC20/);
+  assert.doesNotMatch(messages[1].message.text, /prod-vip/);
+});
+
+test("el panel muestra intentos con atribución sin revelar identificadores ni datos de pago", async t => {
+  const createdAt = new Date("2026-12-26T21:02:34Z");
+  const clientTransactionId = "prod-vip-" + randomBytes(16).toString("hex");
+  const attempt = require("node:crypto").createHash("sha256").update(clientTransactionId).digest("hex");
+  const payment = { createdAt, clientTransactionId, plan: "monthly", amount: 37, status: "pending", user: "private" };
+  const query = rows => ({ sort() { return this }, limit() { return this }, maxTimeMS() { return this }, lean: async () => rows });
+  t.mock.method(Payment, "find", filter => {
+    assert.equal(filter.environment, "prod");
+    assert.equal(filter.createdAt.$gte.toISOString(), "2026-11-27T05:00:00.000Z");
+    return query([payment, { ...payment, clientTransactionId: "unattributed" }]);
+  });
+  t.mock.method(ConversionVisit, "find", () => query([{ attempts: [attempt], creative: "SC20", channel: "meta" }]));
+  const result = await recentCheckouts(new Date("2026-12-26T22:00:00Z"));
+  const safe = { createdAt, plan: "monthly", amount: 37, status: "pending" };
+  assert.deepEqual(result, [{ ...safe, creative: "SC20", channel: "meta" }, safe]);
+});
 
 const headers = { origin: "https://scarlettcordova.com", "user-agent": "Mozilla/5.0", "content-type": "application/json" };
 async function api(t) {

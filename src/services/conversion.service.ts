@@ -2,6 +2,7 @@ import { createHash, randomInt } from "node:crypto";
 import { waitUntil } from "@vercel/functions";
 import { COACHING_PLANS, type CoachingPlanId } from "../config/coaching";
 import { ConversionReview, ConversionVisit, type Offer } from "../models/Conversion";
+import { Payment } from "../models/Payment";
 import { decide, initial, type Counts, type Decision, type Stats, type Variant } from "./conversionDecision";
 
 const CUTOFF = "2027-01-12";
@@ -53,6 +54,31 @@ async function dailyReview(offer: Offer, today: string): Promise<Decision> {
     { _id }, { $setOnInsert: { decision } }, { upsert: true, new: true, runValidators: true },
   ).lean();
   return row.decision;
+}
+
+// Solo para el panel de administración. El identificador de PayPhone se usa
+// en memoria para vincular el intento y nunca sale en la respuesta.
+export async function recentCheckouts(now = new Date()) {
+  const from = dayFormat.format(new Date(+now - 29 * 86400000));
+  const payments = await Payment.find({
+    environment: "prod", isTrial: { $ne: true },
+    $or: [{ "coachingCheckout.termsAcceptedAt": { $exists: true } }, { checkoutNotice: { $exists: true } }],
+    createdAt: { $gte: new Date(from + "T00:00:00-05:00"), $lte: now },
+  }, "createdAt plan amount status clientTransactionId")
+    .sort({ createdAt: -1 }).limit(50).maxTimeMS(3000).lean();
+  if (!payments.length) return [];
+  const ids = payments.map(payment => hash(payment.clientTransactionId));
+  const visits = await ConversionVisit.find({ attempts: { $in: ids } }, "attempts channel creative")
+    .maxTimeMS(3000).lean();
+  const attribution = new Map<string, { channel?: string; creative?: string }>();
+  for (const visit of visits) {
+    for (const attempt of visit.attempts ?? []) {
+      attribution.set(attempt, { channel: visit.channel, creative: visit.creative });
+    }
+  }
+  return payments.map(({ createdAt, plan, amount, status }, index) => ({
+    createdAt, plan, amount, status, ...attribution.get(ids[index]!),
+  }));
 }
 
 export async function summary(now = new Date()) {
@@ -124,12 +150,14 @@ export async function recordEvent(event: Event, now = new Date()): Promise<Varia
 // de telemetría puede alterar, retrasar o invalidar la respuesta de PayPhone.
 function background(operation: () => Promise<void>) {
   const failed = () => console.warn("[Conversion] Métrica no registrada");
-  try { waitUntil(operation().catch(failed)); } catch { failed(); }
+  const task = operation().catch(failed);
+  try { waitUntil(task); } catch { failed(); }
+  return task;
 }
 
 export function trackCheckout(id: unknown, transaction: string, isPresale: boolean) {
   if (process.env.VERCEL_ENV !== "production" || typeof id !== "string" || !uuid.test(id) || !directId.test(transaction)) return;
-  background(async () => {
+  return background(async () => {
     const { offer, today } = period(new Date());
     if ((offer === "presale") !== isPresale) return;
     const current = await latest(offer, today);
