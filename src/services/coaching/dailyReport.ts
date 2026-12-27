@@ -24,7 +24,10 @@ export async function dailyReport(now = new Date()) {
   const [visits, leads, payments] = await Promise.all([
     ConversionVisit.aggregate([
       { $match: { day: { $gte: format.format(from), $lte: day } } },
-      { $group: { _id: "$day", views: { $sum: 1 }, selections: { $sum: { $cond: ["$selectedPlan", 1, 0] } } } },
+      { $group: { _id: "$day", views: { $sum: 1 }, selections: { $sum: { $cond: ["$selectedPlan", 1, 0] } },
+        opened: { $sum: { $cond: ["$guideOpened", 1, 0] } },
+        started: { $sum: { $cond: ["$guideStarted", 1, 0] } },
+        submitted: { $sum: { $cond: ["$guideSubmitted", 1, 0] } } } },
     ]),
     PresaleReminder.aggregate([
       { $match: { $or: ["consentAt", "sentAt", "checkoutReminderAt", "repliedAt", "unsubscribedAt", "purchasedAt"]
@@ -47,6 +50,8 @@ export async function dailyReport(now = new Date()) {
     const approved = attempts.filter(p => p.status === "approved");
     const total = approved.reduce((sum, p) => sum + p.amount, 0);
     lines.push("", label, "Visitas medidas " + (visit?.views ?? 0) + " · Selecciones de plan " + (visit?.selections ?? 0),
+      "Formulario de guía · Aperturas " + (visit?.opened ?? 0) + " · Escritura iniciada " + (visit?.started ?? 0) +
+      " · Envíos aceptados " + (visit?.submitted ?? 0),
       "Solicitudes " + count("consentAt") + " · Correos aceptados " + leads.flatMap(l => l.sentAt).filter(onDay).length +
       " · Avisos de pago pendiente " + count("checkoutReminderAt"),
       "Respuestas " + count("repliedAt") + " · Bajas " + count("unsubscribedAt") + " · Compras con seguimiento " + count("purchasedAt"),

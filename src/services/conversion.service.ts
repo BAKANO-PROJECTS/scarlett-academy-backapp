@@ -92,6 +92,9 @@ export async function summary(now = new Date()) {
       { $group: {
         _id: { focus: "$focus", channel: "$channel", creative: "$creative" },
         views: { $sum: 1 },
+        guideOpened: { $sum: { $cond: ["$guideOpened", 1, 0] } },
+        guideStarted: { $sum: { $cond: ["$guideStarted", 1, 0] } },
+        guideSubmitted: { $sum: { $cond: ["$guideSubmitted", 1, 0] } },
         selections: { $sum: { $cond: ["$selectedPlan", 1, 0] } },
         checkouts: { $sum: { $cond: [{ $gt: [{ $size: { $ifNull: ["$attempts", []] } }, 0] }, 1, 0] } },
         purchases: { $sum: { $cond: ["$purchased", 1, 0] } },
@@ -112,6 +115,7 @@ export function campaignOrigin(input: unknown) {
 
 type Event = { visitId: string } & (
   { event: "view"; focus?: string; channel?: string; creative?: string } |
+  { event: "guideOpened" | "guideStarted" | "guideSubmitted" } |
   { event: "select"; plan: CoachingPlanId }
 );
 export function validEvent(body: unknown): body is Event {
@@ -124,6 +128,9 @@ export function validEvent(body: unknown): body is Event {
     return Object.keys(body).length === 5 &&
       typeof focus === "string" && ["gluteos", "casa", "gym", "progreso", "seguimiento"].includes(focus) &&
       !!campaignOrigin(body);
+  }
+  if (event === "guideOpened" || event === "guideStarted" || event === "guideSubmitted") {
+    return Object.keys(body).length === 2;
   }
   return event === "select" && Object.keys(body).length === 3 &&
     typeof plan === "string" && Object.hasOwn(COACHING_PLANS, plan);
@@ -146,6 +153,12 @@ export async function recordEvent(event: Event, now = new Date()): Promise<Varia
   const current = await latest(offer, today);
   if (!current) return null;
   const _id = visitKey(event.visitId, offer, current.decision.since);
+  if (event.event !== "select") {
+    const flags = { guideOpened: true, ...(event.event !== "guideOpened" ? { guideStarted: true } : {}),
+      ...(event.event === "guideSubmitted" ? { guideSubmitted: true } : {}) };
+    const visit = await ConversionVisit.findOneAndUpdate({ _id }, { $set: flags }, { projection: { variant: 1 } }).lean();
+    return visit?.variant ?? null;
+  }
   const saved = await ConversionVisit.findOneAndUpdate(
     { _id, selectedPlan: { $exists: false } }, { $set: { selectedPlan: event.plan } },
     { new: true, projection: { variant: 1 } },

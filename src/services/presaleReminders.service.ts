@@ -1,7 +1,7 @@
 import { createHmac, randomBytes } from "node:crypto";
 import { setTimeout as pause } from "node:timers/promises";
 import { DEFAULT_PRESALE, type CoachingPlanId } from "../config/coaching";
-import { DIRECT_GUIDANCE, GUIDE_VERSIONS, GUIDANCE, HOUR, REGISTRATION_GUIDANCE, nextGuidance, nextReminder, reminderMessage } from "../config/presaleReminders";
+import { GUIDE_VERSIONS, GUIDANCE, HOUR, REGISTRATION_VERSIONS, nextGuidance, nextReminder, reminderMessage } from "../config/presaleReminders";
 import { CustomError } from "../errors/customError.error";
 import { sendCoachingFollowUpEmail } from "../helpers/email.helper";
 import { CoachingIntake } from "../models/CoachingIntake";
@@ -54,7 +54,7 @@ export async function requestReminders(input: unknown, address: string, now = ne
   if (!secret || !process.env.RESEND_API_KEY || !process.env.RESEND_FROM_EMAIL) throw new CustomError("Avisos no disponibles.", 503);
   const { presale, plans } = await listPlans(now);
   const guidance = !!lead.consentVersion;
-  const direct = lead.consentVersion === DIRECT_GUIDANCE || lead.consentVersion === REGISTRATION_GUIDANCE;
+  const direct = guidance && lead.consentVersion !== GUIDANCE;
   if (guidance && !process.env.GUIDANCE_REPLY_SECRET) throw new CustomError("Avisos no disponibles.", 503);
   if ((!guidance && (+now > cutoff || !presale.active)) ||
       !plans.some(p => p.available && (guidance || p.isPresale) && (!lead.plan || p.id === lead.plan))) {
@@ -135,7 +135,7 @@ export async function prioritizePendingCheckouts(now = new Date()) {
     if (!email || seen.has(email)) continue;
     seen.add(email);
     await PresaleReminder.updateOne({
-      ...eligible, _id: reminderId(email), consentVersion: REGISTRATION_GUIDANCE,
+      ...eligible, _id: reminderId(email), consentVersion: { $in: REGISTRATION_VERSIONS },
       confirmedAt: { $ne: null }, consentAt: { $lte: payment.createdAt }, checkoutReminderAt: null,
       step: { $gt: 2 }, nextAt: { $gt: now }, closingAt: null, attempts: 0,
       "sentAt.0": { $exists: true }, sentAt: { $not: { $elemMatch: { $gt: new Date(+now - HOUR) } } },
@@ -154,7 +154,7 @@ async function deliver(lead: Reminder, catalog: Awaited<ReturnType<typeof listPl
     return "skipped";
   }
   if (guidance && !process.env.GUIDANCE_REPLY_SECRET) return "failed";
-  const pendingSince = lead.consentVersion === REGISTRATION_GUIDANCE && lead.step > 2 && !lead.checkoutReminderAt
+  const pendingSince = REGISTRATION_VERSIONS.includes(lead.consentVersion) && lead.step > 2 && !lead.checkoutReminderAt
     ? new Date(Math.max(+lead.consentAt, +now - 24 * HOUR)) : undefined;
   const status = await deliveryStatus(lead.email, now, pendingSince);
   const message = reminderMessage(lead, catalog, now, end, status.pendingPlan);

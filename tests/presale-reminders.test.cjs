@@ -202,6 +202,11 @@ test("la casilla de autorización activa la guía sin confirmación adicional", 
   assert.match(message.ctaUrl, /preventa\?enfoque=casa&plan=monthly/);
   assert.doesNotMatch(message.ctaUrl, /confirm|token/);
   assert.equal(nextGuidance(lead, first, end).at, +first + 48 * HOUR);
+  const guide = { ...lead, consentVersion: "guia-pesas-v5", focus: "gluteos", _id: reminderId(lead.email) };
+  const email = reminderMessage(guide, await listPlans(first), first, end);
+  assert.match(email.copy.paragraphs.join(" "), /Hip thrust.*\$37.*\$97.*\$177.*\$297/);
+  assert.match(email.copy.subject, /rutina de ejemplo y los precios/);
+  assert.equal(nextGuidance(guide, first, end).at, +first + 24 * HOUR);
 });
 
 test("un intento pendiente adelanta el próximo envío autorizado una hora después, sin reiniciar bajas", async t => {
@@ -215,7 +220,8 @@ test("un intento pendiente adelanta el próximo envío autorizado una hora despu
   t.mock.method(User, "find", () => query([{ _id: "one", email: request.email }]));
   const update = t.mock.method(PresaleReminder, "updateOne", async (filter, change) => {
     assert.equal(filter._id, reminderId(request.email));
-    assert.equal(filter.consentVersion, REGISTRATION_GUIDANCE);
+    assert.ok(filter.consentVersion.$in.includes(REGISTRATION_GUIDANCE));
+    assert.ok(filter.consentVersion.$in.includes("guia-pesas-v5"));
     assert.equal(filter.consentAt.$lte, first);
     assert.equal(filter.step.$gt, 2);
     for (const field of ["unsubscribedAt", "purchasedAt", "repliedAt", "checkoutReminderAt", "stopped"]) assert.equal(filter[field], null);

@@ -23,7 +23,7 @@ test("resumen por día de Ecuador, una vez al día, con importes aprobados y sin
   let marker;
   t.mock.method(Setting, "exists", async ({ key }) => marker === key);
   t.mock.method(Setting, "updateOne", async ({ key }) => { marker = key; });
-  t.mock.method(ConversionVisit, "aggregate", async () => [{ _id: "2026-12-27", views: 40, selections: 2 }]);
+  t.mock.method(ConversionVisit, "aggregate", async () => [{ _id: "2026-12-27", views: 40, selections: 2, opened: 8, started: 5, submitted: 3 }]);
   t.mock.method(PresaleReminder, "aggregate", async () => [{ consentAt: yesterday, sentAt: [today], checkoutReminderAt: today }]);
   t.mock.method(Payment, "find", (filter, projection) => {
     assert.equal(filter.environment, "prod");
@@ -47,6 +47,7 @@ test("resumen por día de Ecuador, una vez al día, con importes aprobados y sin
   assert.equal(sent[0].message.to, "diego@bakano.ec");
   assert.equal(sent[0].options.idempotencyKey, "scarlett-resumen-2026-12-27");
   assert.match(sent[0].message.text, /Total aprobado \$37.00.*\n.*meta \/ SC1/);
+  assert.match(sent[0].message.text, /Aperturas 8.*Escritura iniciada 5.*Envíos aceptados 3/);
   assert.match(sent[0].message.text, /Total aprobado \$0.00.*\n.*297.00.*Pendiente/);
   assert.doesNotMatch(sent[0].message.text, /private/);
 });
@@ -119,6 +120,24 @@ test("los códigos de campaña admiten uno o dos dígitos sin aceptar datos pers
   for (const creative of ["SC0", "SC01", "SC100", "SC16@example.com", "SC16.1"]) {
     assert.equal(validEvent({ ...tagged, creative }), false, creative);
   }
+});
+
+test("el formulario solo mide etapas anónimas y conserva los pasos cuando llegan fuera de orden", async t => {
+  t.mock.method(ConversionReview, "findOne", () => ({ sort() { return this; }, lean: async () => ({ decision: { since: "2026-12-27" } }) }));
+  const data = {};
+  t.mock.method(ConversionVisit, "findOneAndUpdate", (filter, update, options) => {
+    assert.equal(options.upsert, undefined);
+    assert.equal(filter._id.length, 64);
+    Object.assign(data, update.$set);
+    return { lean: async () => ({ variant: "control" }) };
+  });
+  for (const event of ["guideSubmitted", "guideOpened", "guideStarted"]) {
+    const body = { ...view, event };
+    assert.equal(validEvent(body), true);
+    assert.equal(validEvent({ ...body, email: "x@example.invalid" }), false);
+    await recordEvent(body, new Date("2026-12-27T16:00:00Z"));
+  }
+  assert.deepEqual(data, { guideOpened: true, guideStarted: true, guideSubmitted: true });
 });
 
 test("preview, QA, privacy, invalid events and unauthenticated admin requests never reach Mongo", async t => {

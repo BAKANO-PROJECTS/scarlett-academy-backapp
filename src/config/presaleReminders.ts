@@ -9,7 +9,9 @@ export const API = "https://scarlett-academy-backapp.vercel.app/api";
 export const GUIDANCE = "guia-pesas-v2";
 export const DIRECT_GUIDANCE = "guia-pesas-v3";
 export const REGISTRATION_GUIDANCE = "guia-pesas-v4";
-export const GUIDE_VERSIONS = [GUIDANCE, DIRECT_GUIDANCE, REGISTRATION_GUIDANCE];
+export const EMAIL_GUIDANCE = "guia-pesas-v5";
+export const REGISTRATION_VERSIONS = [REGISTRATION_GUIDANCE, EMAIL_GUIDANCE];
+export const GUIDE_VERSIONS = [GUIDANCE, DIRECT_GUIDANCE, ...REGISTRATION_VERSIONS];
 export const REPLY_TO = "scarlett@scarlettcordova.com";
 
 // Saltar los hitos que se solapan. Jamás recuperar de golpe los envíos vencidos.
@@ -68,7 +70,7 @@ export function reminderMessage(lead: Reminder, catalog: Catalog, now: Date, end
 // Cada versión conserva la frecuencia aceptada al solicitar la guía.
 export function nextGuidance(lead: Reminder, sent: Date, end: number) {
   if (!lead.confirmedAt) return null;
-  const registration = lead.consentVersion === REGISTRATION_GUIDANCE;
+  const registration = REGISTRATION_VERSIONS.includes(lead.consentVersion);
   const delays = registration ? [0, 24, 24, 48, 72] : [0, 24, 48, 96];
   const next = +sent + (delays[lead.step] ?? (registration ? 7 : 14) * 24) * HOUR;
   const closing = end - 24 * HOUR;
@@ -95,7 +97,8 @@ const topics = [
 
 function guidanceMessage(lead: Reminder, catalog: Catalog, now: Date, pendingPlan?: string) {
   const available = catalog.plans.filter(p => p.available);
-  const registration = lead.consentVersion === REGISTRATION_GUIDANCE;
+  const directGuide = lead.consentVersion === EMAIL_GUIDANCE;
+  const registration = REGISTRATION_VERSIONS.includes(lead.consentVersion);
   const pending = registration && lead.confirmedAt && lead.step > 2 && !lead.checkoutReminderAt
     ? available.find(p => p.id === pendingPlan) : undefined;
   const plan = pending ?? available.find(p => p.id === lead.plan) ?? available.find(p => p.id === "monthly") ?? available[0];
@@ -140,6 +143,20 @@ function guidanceMessage(lead: Reminder, catalog: Catalog, now: Date, pendingPla
       "<strong>Puedes cancelar la renovación cuando quieras.</strong> Entra en Mi cuenta → Pagos antes del próximo cobro. Conservas el acceso hasta el final del período que ya pagaste."],
     cta: registration ? "Ver mi rutina de ejemplo" : lead.plan || closing ? "Ver mi plan" : "Ver una rutina de ejemplo",
   };
+  if (first && directGuide) {
+    const routine = focus === "gluteos"
+      ? "Glúteos en el gimnasio · Hip thrust con barra (4 × 8–10), sentadilla búlgara con mancuernas (3 × 8–10 por lado) y peso muerto rumano con barra (3 × 8–10)."
+      : focus === "casa"
+        ? "En casa · Sentadilla con mancuerna (3 × 10–12), remo con mancuernas (3 × 10–12) y press de hombros con mancuernas (3 × 8–12)."
+        : "En el gimnasio · Prensa de piernas (3 × 10–12), hip thrust en máquina o con barra (3 × 10–12) y jalón al pecho (3 × 10–12).";
+    copy.subject = "Tu rutina de ejemplo y los precios de Scarlett Academy";
+    copy.title = "Entrena conmigo";
+    copy.paragraphs[0] = "Te comparto tres ejercicios para que veas cómo entrenamos. Tu rutina personalizada se adapta a tu experiencia, horarios y equipo después del registro.";
+    copy.paragraphs[1] = routine;
+    copy.paragraphs[2] = available.map(p => "<strong>" + p.name + " · $" + p.price + " USD</strong> por " +
+      (p.months === 1 ? "1 mes" : p.months + " meses") + (p.bonusDays ? " + 7 días de regalo" : "")).join("<br>");
+    if (catalog.presale.active) copy.paragraphs.push("Precios de preventa hasta el " + date(deadline) + " a las 23:59 en Ecuador.");
+  }
   if (register) {
     copy.cta = pending ? "Continuar mi registro" : "Registrarme";
     if (pending) {

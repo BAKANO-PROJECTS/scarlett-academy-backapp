@@ -17,6 +17,9 @@ interface Visit {
   channel?: string;
   focus?: string;
   creative?: string;
+  guideOpened?: boolean;
+  guideStarted?: boolean;
+  guideSubmitted?: boolean;
 }
 
 // Una visita por ventana. Solo se guardan hashes y atributos del experimento.
@@ -32,6 +35,9 @@ const visit = new Schema<Visit>({
   channel: String,
   focus: String,
   creative: String,
+  guideOpened: Boolean,
+  guideStarted: Boolean,
+  guideSubmitted: Boolean,
 }, { versionKey: false });
 visit.index({ offer: 1, since: 1, day: 1 });
 visit.index({ attempts: 1 }, { sparse: true });
