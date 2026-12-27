@@ -118,6 +118,31 @@ export async function notePurchase(email: string, now = new Date()) {
 
 const eligible = { stopped: null, purchasedAt: null, unsubscribedAt: null, repliedAt: null };
 
+// Adelantar un envío ya autorizado. El cron también recupera intentos anteriores
+// al despliegue y los que se crearon antes de que saliera la primera guía.
+export async function prioritizePendingCheckouts(now = new Date()) {
+  const attempts = await Payment.find({
+    environment: "prod", status: "pending", isTrial: { $ne: true },
+    "coachingCheckout.termsAcceptedAt": { $exists: true },
+    createdAt: { $gte: new Date(+now - 24 * HOUR), $lte: new Date(+now - HOUR) },
+  }, "user createdAt").sort({ createdAt: -1 }).limit(100).maxTimeMS(3000).lean();
+  if (!attempts.length) return;
+  const users = await User.find({ _id: { $in: attempts.map(p => p.user) } }, "email").lean();
+  const emails = new Map(users.map(user => [String(user._id), user.email]));
+  const seen = new Set<string>();
+  for (const payment of attempts) {
+    const email = emails.get(String(payment.user));
+    if (!email || seen.has(email)) continue;
+    seen.add(email);
+    await PresaleReminder.updateOne({
+      ...eligible, _id: reminderId(email), consentVersion: REGISTRATION_GUIDANCE,
+      confirmedAt: { $ne: null }, consentAt: { $lte: payment.createdAt }, checkoutReminderAt: null,
+      step: { $gt: 2 }, nextAt: { $gt: now }, closingAt: null, attempts: 0,
+      "sentAt.0": { $exists: true }, sentAt: { $not: { $elemMatch: { $gt: new Date(+now - HOUR) } } },
+    }, { $min: { nextAt: now } });
+  }
+}
+
 async function deliver(lead: Reminder, catalog: Awaited<ReturnType<typeof listPlans>>, now: Date) {
   const match = { ...eligible, _id: lead._id, step: lead.step, nextAt: lead.nextAt, consentVersion: lead.consentVersion };
   const stop = (stopped: Reminder["stopped"]) =>
@@ -130,7 +155,7 @@ async function deliver(lead: Reminder, catalog: Awaited<ReturnType<typeof listPl
   }
   if (guidance && !process.env.GUIDANCE_REPLY_SECRET) return "failed";
   const pendingSince = lead.consentVersion === REGISTRATION_GUIDANCE && lead.step > 2 && !lead.checkoutReminderAt
-    ? lead.consentAt : undefined;
+    ? new Date(Math.max(+lead.consentAt, +now - 24 * HOUR)) : undefined;
   const status = await deliveryStatus(lead.email, now, pendingSince);
   const message = reminderMessage(lead, catalog, now, end, status.pendingPlan);
   if (!message || status.suppressed) {
@@ -152,7 +177,7 @@ async function deliver(lead: Reminder, catalog: Awaited<ReturnType<typeof listPl
     ...("closingAt" in next ? { closingAt: next.closingAt } : {}) }
     : { nextAt: null, stopped: guidance ? null : "complete" };
   await PresaleReminder.updateOne(match, {
-    $set: { ...changes, ...("checkoutReminderAt" in message ? { checkoutReminderAt: message.checkoutReminderAt } : {}) },
+    $set: { ...changes, ...("checkoutReminderAt" in message ? { checkoutReminderAt: message.checkoutReminderAt, plan: message.plan } : {}) },
     $push: { sentAt: now },
   });
   return "sent";

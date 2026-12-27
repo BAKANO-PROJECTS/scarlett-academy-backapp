@@ -12,6 +12,44 @@ const { Payment } = require("../dist/models/Payment");
 const { recentCheckouts } = require("../dist/services/conversion.service");
 const { deliverCheckoutNotice } = require("../dist/services/coaching/checkoutNotice");
 const mail = require("../dist/helpers/email/client");
+const { dailyReport } = require("../dist/services/coaching/dailyReport");
+const { PresaleReminder } = require("../dist/models/PresaleReminder");
+const { Setting } = require("../dist/models/Setting");
+
+test("resumen por día de Ecuador, una vez al día, con importes aprobados y sin datos de clientes", async t => {
+  process.env.VERCEL_ENV = "production";
+  const today = new Date("2026-12-27T13:05:00Z");
+  const yesterday = new Date("2026-12-27T04:59:59Z");
+  let marker;
+  t.mock.method(Setting, "exists", async ({ key }) => marker === key);
+  t.mock.method(Setting, "updateOne", async ({ key }) => { marker = key; });
+  t.mock.method(ConversionVisit, "aggregate", async () => [{ _id: "2026-12-27", views: 40, selections: 2 }]);
+  t.mock.method(PresaleReminder, "aggregate", async () => [{ consentAt: yesterday, sentAt: [today], checkoutReminderAt: today }]);
+  t.mock.method(Payment, "find", (filter, projection) => {
+    assert.equal(filter.environment, "prod");
+    assert.equal(filter.createdAt.$gte.toISOString(), "2026-12-26T05:00:00.000Z");
+    assert.doesNotMatch(projection, /email|token|clientTransactionId|user/);
+    return { sort() { return this; }, lean: async () => [
+      { createdAt: today, status: "pending", amount: 297, plan: "annual", user: "private" },
+      { createdAt: yesterday, status: "approved", amount: 37, plan: "monthly", coachingCheckout: { origin: { channel: "meta", creative: "SC1" } } },
+    ] };
+  });
+  const sent = [];
+  t.mock.method(mail, "getSender", () => "test@example.invalid");
+  t.mock.method(mail, "getResend", () => ({ emails: { send: async (message, options) => {
+    sent.push({ message, options });
+    return { error: null };
+  } } }));
+  await dailyReport(new Date("2026-12-27T12:59:59Z"));
+  await dailyReport(today);
+  await dailyReport(today);
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].message.to, "diego@bakano.ec");
+  assert.equal(sent[0].options.idempotencyKey, "scarlett-resumen-2026-12-27");
+  assert.match(sent[0].message.text, /Total aprobado \$37.00.*\n.*meta \/ SC1/);
+  assert.match(sent[0].message.text, /Total aprobado \$0.00.*\n.*297.00.*Pendiente/);
+  assert.doesNotMatch(sent[0].message.text, /private/);
+});
 
 test("el aviso de cada intento se reintenta con la misma clave y excluye pruebas y datos personales", async t => {
   const tx = "prod-vip-" + randomBytes(16).toString("hex");
@@ -54,12 +92,13 @@ test("el panel muestra intentos con atribución sin revelar identificadores ni d
   t.mock.method(Payment, "find", filter => {
     assert.equal(filter.environment, "prod");
     assert.equal(filter.createdAt.$gte.toISOString(), "2026-11-27T05:00:00.000Z");
-    return query([payment, { ...payment, clientTransactionId: "unattributed" }]);
+    return query([payment, { ...payment, clientTransactionId: "unattributed" },
+      { ...payment, clientTransactionId: "fallback", coachingCheckout: { origin: { channel: "meta", creative: "SC13" } } }]);
   });
   t.mock.method(ConversionVisit, "find", () => query([{ attempts: [attempt], creative: "SC20", channel: "meta" }]));
   const result = await recentCheckouts(new Date("2026-12-26T22:00:00Z"));
   const safe = { createdAt, plan: "monthly", amount: 37, status: "pending" };
-  assert.deepEqual(result, [{ ...safe, creative: "SC20", channel: "meta" }, safe]);
+  assert.deepEqual(result, [{ ...safe, creative: "SC20", channel: "meta" }, safe, { ...safe, creative: "SC13", channel: "meta" }]);
 });
 
 const headers = { origin: "https://scarlettcordova.com", "user-agent": "Mozilla/5.0", "content-type": "application/json" };

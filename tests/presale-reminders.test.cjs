@@ -11,7 +11,7 @@ const { User } = require("../dist/models/User");
 const { HOUR, nextReminder, reminderMessage, nextGuidance, GUIDANCE, DIRECT_GUIDANCE, REGISTRATION_GUIDANCE } = require("../dist/config/presaleReminders");
 const { listPlans } = require("../dist/services/coaching/pricing");
 const { Setting } = require("../dist/models/Setting");
-const { parseRequest, requestReminders, dispatchReminders, notePurchase, reminderSummary } =
+const { parseRequest, requestReminders, dispatchReminders, notePurchase, reminderSummary, prioritizePendingCheckouts } =
   require("../dist/services/presaleReminders.service");
 const client = require("../dist/helpers/email/client");
 
@@ -204,6 +204,27 @@ test("la casilla de autorización activa la guía sin confirmación adicional", 
   assert.equal(nextGuidance(lead, first, end).at, +first + 48 * HOUR);
 });
 
+test("un intento pendiente adelanta el próximo envío autorizado una hora después, sin reiniciar bajas", async t => {
+  const now = new Date(+first + HOUR);
+  const query = rows => ({ sort() { return this; }, limit() { return this; }, maxTimeMS() { return this; }, lean: async () => rows });
+  t.mock.method(Payment, "find", filter => {
+    assert.equal(filter.status, "pending");
+    assert.equal(+filter.createdAt.$lte, +first);
+    return query([{ user: "one", createdAt: first }, { user: "one", createdAt: first }]);
+  });
+  t.mock.method(User, "find", () => query([{ _id: "one", email: request.email }]));
+  const update = t.mock.method(PresaleReminder, "updateOne", async (filter, change) => {
+    assert.equal(filter._id, reminderId(request.email));
+    assert.equal(filter.consentVersion, REGISTRATION_GUIDANCE);
+    assert.equal(filter.consentAt.$lte, first);
+    assert.equal(filter.step.$gt, 2);
+    for (const field of ["unsubscribedAt", "purchasedAt", "repliedAt", "checkoutReminderAt", "stopped"]) assert.equal(filter[field], null);
+    assert.equal(change.$min.nextAt, now);
+  });
+  await prioritizePendingCheckouts(now);
+  assert.equal(update.mock.callCount(), 1);
+});
+
 test("registro con consentimiento, un único recordatorio del plan pendiente y parada al pagar", async t => {
   const body = { ...request, consentVersion: REGISTRATION_GUIDANCE, plan: "monthly", focus: "gluteos" };
   assert.throws(() => parseRequest({ ...body, consent: false }), { status: 400 });
@@ -218,7 +239,7 @@ test("registro con consentimiento, un único recordatorio del plan pendiente y p
   const pending = t.mock.method(Payment, "findOne", filter => {
     assert.equal(filter.environment, "prod");
     assert.equal(filter.status, "pending");
-    assert.equal(filter.createdAt.$gte, first);
+    assert.equal(+filter.createdAt.$gte, +first);
     return { select() { return this; }, sort() { return this; }, lean: async () => ({ plan: "quarterly" }) };
   });
   let lead;
@@ -249,6 +270,7 @@ test("registro con consentimiento, un único recordatorio del plan pendiente y p
   assert.match(sent[1].html, /Continuar mi registro/);
   assert.match(sent[1].html, /\$97/);
   assert.equal(pending.mock.callCount(), 1);
+  assert.equal(lead.plan, "quarterly");
   assert.ok(sent.every(mail => mail.replyTo === "scarlett@scarlettcordova.com" && mail.headers["List-Unsubscribe"]));
   assert.ok(sent.slice(2).every(mail => mail.html.includes("Registrarme")));
   paid = true;

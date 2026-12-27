@@ -28,7 +28,7 @@ export async function trackCoachingAccess(user: IUser, payment: IPayment, attrib
   const path = "/asesorias";
   // El $1 de verificación no es una venta: la compra se mide en el primer cobro.
   if (payment.environment === "prod") {
-    if (process.env.VERCEL_ENV === "production" && payment.isPresale && !payment.isTrial) {
+    if (process.env.VERCEL_ENV === "production" && !payment.isTrial) {
       await notePurchase(user.email).catch(() => console.warn("[Preventa] No se registró la conversión"));
     }
     if (payment.coachingCheckout?.measureMeta === false || attribution === false) return;

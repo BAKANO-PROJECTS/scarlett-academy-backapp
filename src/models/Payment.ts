@@ -10,6 +10,7 @@ export interface CoachingCheckout {
   termsAcceptedAt: Date;
   termsVersion: string;
   measureMeta?: boolean;
+  origin?: { channel: string; creative: string };
   welcomeSentAt?: Date;
   recurringConsentAt: Date;
   recurringConsentIp: string | null;
@@ -58,6 +59,7 @@ const paymentSchema = new Schema<IPayment>(
         termsAcceptedAt: { type: Date, required: true },
         termsVersion: { type: String, required: true },
         measureMeta: Boolean,
+        origin: { channel: String, creative: String },
         welcomeSentAt: Date,
         recurringConsentAt: { type: Date, required: true },
         recurringConsentIp: { type: String, default: null },

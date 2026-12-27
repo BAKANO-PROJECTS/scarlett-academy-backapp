@@ -159,7 +159,7 @@ function guidanceMessage(lead: Reminder, catalog: Catalog, now: Date, pendingPla
   }
   return {
     to: lead.email, day: lead.step, ctaUrl: url.href, replyTo: REPLY_TO,
-    ...(pending ? { checkoutReminderAt: now } : {}),
+    ...(pending ? { checkoutReminderAt: now, plan: pending.id } : {}),
     unsubscribeUrl: API + "/coaching/reminders/baja?t=" + lead.token,
     idempotencyKey: "scarlett-guidance/" + lead._id + "/" + lead.step, copy,
   };

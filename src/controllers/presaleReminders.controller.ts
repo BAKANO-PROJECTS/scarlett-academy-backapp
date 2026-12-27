@@ -1,9 +1,10 @@
 import { reminderLead } from "../services/academyMeta.service";
 import { retryCheckoutNotices } from "../services/coaching/checkoutNotice";
+import { dailyReport } from "../services/coaching/dailyReport";
 import { canMeasure } from "./conversion.controller";
 import type { Request, Response } from "express";
 import { CustomError } from "../errors/customError.error";
-import { confirmGuidance, dispatchReminders, requestReminders, stopOnReply, unsubscribeReminder } from "../services/presaleReminders.service";
+import { confirmGuidance, dispatchReminders, prioritizePendingCheckouts, requestReminders, stopOnReply, unsubscribeReminder } from "../services/presaleReminders.service";
 import { SITE } from "../config/presaleReminders";
 import { timingSafeEqual } from "node:crypto";
 
@@ -83,8 +84,10 @@ export async function dispatch(req: Request, res: Response) {
   }
   try {
     const [result] = await Promise.all([
-      dispatchReminders(),
+      prioritizePendingCheckouts().catch(() => console.warn("[Asesorías] No se pudo priorizar el seguimiento"))
+        .then(() => dispatchReminders()),
       retryCheckoutNotices().catch(() => console.warn("[Asesorías] No se pudo revisar la cola de avisos")),
+      dailyReport().catch(() => console.warn("[Asesorías] No se pudo enviar el resumen diario")),
     ]);
     if (result.failed) console.warn("[Preventa] Errores de envío", result.failed);
     res.json(result);

@@ -64,7 +64,7 @@ export async function recentCheckouts(now = new Date()) {
     environment: "prod", isTrial: { $ne: true },
     $or: [{ "coachingCheckout.termsAcceptedAt": { $exists: true } }, { checkoutNotice: { $exists: true } }],
     createdAt: { $gte: new Date(from + "T00:00:00-05:00"), $lte: now },
-  }, "createdAt plan amount status clientTransactionId")
+  }, "createdAt plan amount status clientTransactionId coachingCheckout.origin")
     .sort({ createdAt: -1 }).limit(50).maxTimeMS(3000).lean();
   if (!payments.length) return [];
   const ids = payments.map(payment => hash(payment.clientTransactionId));
@@ -76,8 +76,8 @@ export async function recentCheckouts(now = new Date()) {
       attribution.set(attempt, { channel: visit.channel, creative: visit.creative });
     }
   }
-  return payments.map(({ createdAt, plan, amount, status }, index) => ({
-    createdAt, plan, amount, status, ...attribution.get(ids[index]!),
+  return payments.map(({ createdAt, plan, amount, status, coachingCheckout }, index) => ({
+    createdAt, plan, amount, status, ...campaignOrigin(coachingCheckout?.origin), ...attribution.get(ids[index]!),
   }));
 }
 
@@ -102,6 +102,14 @@ export async function summary(now = new Date()) {
   return { offer, today, decision, stats, links: links.map(({ _id, ...counts }) => ({ ..._id, ...counts })) };
 }
 
+export function campaignOrigin(input: unknown) {
+  if (!input || typeof input !== "object") return;
+  const { channel, creative } = input as Record<string, unknown>;
+  if (typeof channel !== "string" || !["meta", "instagram", "tiktok", "sk", "whatsapp", "email", "directo"].includes(channel) ||
+      typeof creative !== "string" || !/^(?:[A-Z]{1,2}[1-9][0-9]?|general|registro_pendiente)$/.test(creative)) return;
+  return { channel, creative };
+}
+
 type Event = { visitId: string } & (
   { event: "view"; focus?: string; channel?: string; creative?: string } |
   { event: "select"; plan: CoachingPlanId }
@@ -112,11 +120,10 @@ export function validEvent(body: unknown): body is Event {
   if (typeof visitId !== "string" || !uuid.test(visitId)) return false;
   if (event === "view") {
     if (Object.keys(body).length === 2) return true;
-    const { focus, channel, creative } = body as Record<string, unknown>;
+    const { focus } = body as Record<string, unknown>;
     return Object.keys(body).length === 5 &&
       typeof focus === "string" && ["gluteos", "casa", "gym", "progreso", "seguimiento"].includes(focus) &&
-      typeof channel === "string" && ["meta", "instagram", "tiktok", "sk", "whatsapp", "email", "directo"].includes(channel) &&
-      typeof creative === "string" && /^(?:[A-Z]{1,2}[1-9][0-9]?|general)$/.test(creative);
+      !!campaignOrigin(body);
   }
   return event === "select" && Object.keys(body).length === 3 &&
     typeof plan === "string" && Object.hasOwn(COACHING_PLANS, plan);

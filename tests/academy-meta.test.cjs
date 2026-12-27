@@ -66,6 +66,7 @@ test("Meta solo admite vistas y selección públicas. Usa la tarifa del servidor
   const email = "person@example.invalid";
   t.mock.method(User, "exists", async () => null);
   t.mock.method(PresaleReminder, "exists", async () => true);
+  const stop = t.mock.method(PresaleReminder, "updateOne", async () => ({ matchedCount: 1 }));
   reminderLead(req, email, "plans");
   await drain();
   const checkout = measureCheckout(req, "quarterly", 97, email);
@@ -77,6 +78,8 @@ test("Meta solo admite vistas y selección públicas. Usa la tarifa del servidor
   const payment = { environment: "prod", clientTransactionId: randomUUID(), amount: 97, plan: "quarterly", currency: "USD" };
   await trackCoachingAccess({ email }, { ...payment, environment: "test" });
   await trackCoachingAccess({ email }, { ...payment, coachingCheckout: { measureMeta: false } });
+  assert.equal(stop.mock.callCount(), 1);
+  assert.equal(stop.mock.calls[0].arguments[1].$set.stopped, "purchase");
   assert.equal(sent.length, 5);
   await trackCoachingAccess({ email }, payment, false);
   assert.equal(sent.length, 5);

@@ -6,6 +6,7 @@ import { CoachingIntake } from "../../models/CoachingIntake";
 import { Payment } from "../../models/Payment";
 import { User } from "../../models/User";
 import { sendMilestone } from "../metaPixel.service";
+import { campaignOrigin } from "../conversion.service";
 import { prepareRetoPaymentBox } from "../payment/prepare";
 import { COUNTRY_CODES } from "../subscription/helpers";
 import { ensurePlanForIntake } from "../trainingPlan.service";
@@ -82,6 +83,7 @@ export async function checkoutDirect(body: unknown, requestOrigin?: string, ip?:
         termsAcceptedAt: now,
         termsVersion: TERMS_VERSION,
         measureMeta,
+        origin: measureMeta ? campaignOrigin(b.origin) : undefined,
         recurringConsentAt: now,
         recurringConsentIp: ip ?? null,
       },
