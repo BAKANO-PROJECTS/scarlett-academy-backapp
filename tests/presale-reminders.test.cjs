@@ -8,7 +8,7 @@ const { PresaleReminder, reminderId } = require("../dist/models/PresaleReminder"
 const { CoachingIntake } = require("../dist/models/CoachingIntake");
 const { Payment } = require("../dist/models/Payment");
 const { User } = require("../dist/models/User");
-const { HOUR, nextReminder, reminderMessage, nextGuidance, GUIDANCE, DIRECT_GUIDANCE } = require("../dist/config/presaleReminders");
+const { HOUR, nextReminder, reminderMessage, nextGuidance, GUIDANCE, DIRECT_GUIDANCE, REGISTRATION_GUIDANCE } = require("../dist/config/presaleReminders");
 const { listPlans } = require("../dist/services/coaching/pricing");
 const { Setting } = require("../dist/models/Setting");
 const { parseRequest, requestReminders, dispatchReminders, notePurchase, reminderSummary } =
@@ -202,6 +202,59 @@ test("la casilla de autorización activa la guía sin confirmación adicional", 
   assert.match(message.ctaUrl, /preventa\?enfoque=casa&plan=monthly/);
   assert.doesNotMatch(message.ctaUrl, /confirm|token/);
   assert.equal(nextGuidance(lead, first, end).at, +first + 48 * HOUR);
+});
+
+test("registro con consentimiento, un único recordatorio del plan pendiente y parada al pagar", async t => {
+  const body = { ...request, consentVersion: REGISTRATION_GUIDANCE, plan: "monthly", focus: "gluteos" };
+  assert.throws(() => parseRequest({ ...body, consent: false }), { status: 400 });
+  process.env.CRON_SECRET = process.env.RESEND_API_KEY = process.env.GUIDANCE_REPLY_SECRET = "test-only";
+  process.env.RESEND_FROM_EMAIL = "test@example.invalid";
+  t.mock.method(Setting, "findOne", () => ({ lean: async () => null }));
+  t.mock.method(PresaleReminder, "countDocuments", () => ({ limit: async () => 0 }));
+  t.mock.method(CoachingIntake, "exists", async () => null);
+  t.mock.method(User, "findOne", () => ({ select() { return this; }, lean: async () => ({ _id: "user" }) }));
+  let paid = false;
+  t.mock.method(Payment, "exists", async filter => paid && filter.status === "approved");
+  const pending = t.mock.method(Payment, "findOne", filter => {
+    assert.equal(filter.environment, "prod");
+    assert.equal(filter.status, "pending");
+    assert.equal(filter.createdAt.$gte, first);
+    return { select() { return this; }, sort() { return this; }, lean: async () => ({ plan: "quarterly" }) };
+  });
+  let lead;
+  t.mock.method(PresaleReminder, "updateOne", async (_, update) => {
+    if (update.$setOnInsert) lead = update.$setOnInsert;
+    else Object.assign(lead, update.$set);
+    if (update.$push) lead.sentAt.push(update.$push.sentAt);
+    return { upsertedCount: 1 };
+  });
+  t.mock.method(PresaleReminder, "exists", async () => true);
+  t.mock.method(PresaleReminder, "findOneAndUpdate", filter => ({
+    lean: async () => lead.nextAt && lead.nextAt <= filter.nextAt.$lte ? lead : null,
+  }));
+  const sent = [];
+  t.mock.method(client, "getResend", () => ({ emails: { send: async mail => {
+    sent.push(mail);
+    return { error: null };
+  } } }));
+  await requestReminders(body, "local", first);
+  assert.equal(lead.confirmedAt, first);
+  for (const [day, next] of [[0, 1], [1, 3], [3, 6], [6, 13]]) {
+    await dispatchReminders(() => new Date(+first + day * 24 * HOUR));
+    assert.equal(+lead.nextAt, +first + next * 24 * HOUR);
+  }
+  assert.equal(sent.length, 4);
+  assert.match(sent[0].html, /enfoque=gluteos.*#plan/);
+  assert.match(sent[1].html, /comprar=quarterly.*registro_pendiente/);
+  assert.match(sent[1].html, /Continuar mi registro/);
+  assert.match(sent[1].html, /\$97/);
+  assert.equal(pending.mock.callCount(), 1);
+  assert.ok(sent.every(mail => mail.replyTo === "scarlett@scarlettcordova.com" && mail.headers["List-Unsubscribe"]));
+  assert.ok(sent.slice(2).every(mail => mail.html.includes("Registrarme")));
+  paid = true;
+  await dispatchReminders(() => lead.nextAt);
+  assert.equal(lead.stopped, "suppressed");
+  assert.equal(sent.length, 4);
 });
 
 test("un correo entrante solo puede pausar avisos desde el canal autenticado", async t => {

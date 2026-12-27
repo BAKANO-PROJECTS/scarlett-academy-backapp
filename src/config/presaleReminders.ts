@@ -8,7 +8,8 @@ export const SITE = "https://scarlettcordova.com";
 export const API = "https://scarlett-academy-backapp.vercel.app/api";
 export const GUIDANCE = "guia-pesas-v2";
 export const DIRECT_GUIDANCE = "guia-pesas-v3";
-export const GUIDE_VERSIONS = [GUIDANCE, DIRECT_GUIDANCE];
+export const REGISTRATION_GUIDANCE = "guia-pesas-v4";
+export const GUIDE_VERSIONS = [GUIDANCE, DIRECT_GUIDANCE, REGISTRATION_GUIDANCE];
 export const REPLY_TO = "scarlett@scarlettcordova.com";
 
 // Saltar los hitos que se solapan. Jamás recuperar de golpe los envíos vencidos.
@@ -32,8 +33,8 @@ const messages = [
   ["Últimas horas de la preventa de Scarlett Academy", "Hoy cierra la preventa", "Este es el último aviso. Si quieres empezar con el precio de preventa, completa el pago antes del cierre."],
 ];
 
-export function reminderMessage(lead: Reminder, catalog: Catalog, now: Date, end: number) {
-  if (GUIDE_VERSIONS.includes(lead.consentVersion)) return guidanceMessage(lead, catalog, now);
+export function reminderMessage(lead: Reminder, catalog: Catalog, now: Date, end: number, pendingPlan?: string) {
+  if (GUIDE_VERSIONS.includes(lead.consentVersion)) return guidanceMessage(lead, catalog, now, pendingPlan);
   const offers = catalog.plans.filter(p => p.available && p.isPresale && (!lead.plan || p.id === lead.plan));
   if (!offers.length) return null;
   const [subject, title, intro] = messages[lead.step - 1];
@@ -64,12 +65,12 @@ export function reminderMessage(lead: Reminder, catalog: Catalog, now: Date, end
   };
 }
 
-// El alta directa comienza con la guía. Los siguientes envíos son a los
-// dos y seis días, con una pausa de dos semanas entre los temas posteriores.
+// Cada versión conserva la frecuencia aceptada al solicitar la guía.
 export function nextGuidance(lead: Reminder, sent: Date, end: number) {
   if (!lead.confirmedAt) return null;
-  const delays = [0, 24, 48, 96];
-  const next = +sent + (delays[lead.step] ?? 14 * 24) * HOUR;
+  const registration = lead.consentVersion === REGISTRATION_GUIDANCE;
+  const delays = registration ? [0, 24, 24, 48, 72] : [0, 24, 48, 96];
+  const next = +sent + (delays[lead.step] ?? (registration ? 7 : 14) * 24) * HOUR;
   const closing = end - 24 * HOUR;
   if (!lead.closingAt && closing >= +sent + 24 * HOUR && closing < next) {
     return { at: closing, step: lead.step + 1, closingAt: new Date(closing) };
@@ -92,9 +93,12 @@ const topics = [
   ["Seguimiento con Scarlett", "Con el semestral tienes una reunión grupal cada mes. El Anual VIP también incluye una sesión individual conmigo cada dos meses."],
 ];
 
-function guidanceMessage(lead: Reminder, catalog: Catalog, now: Date) {
+function guidanceMessage(lead: Reminder, catalog: Catalog, now: Date, pendingPlan?: string) {
   const available = catalog.plans.filter(p => p.available);
-  const plan = available.find(p => p.id === lead.plan) ?? available.find(p => p.id === "monthly") ?? available[0];
+  const registration = lead.consentVersion === REGISTRATION_GUIDANCE;
+  const pending = registration && lead.confirmedAt && lead.step > 2 && !lead.checkoutReminderAt
+    ? available.find(p => p.id === pendingPlan) : undefined;
+  const plan = pending ?? available.find(p => p.id === lead.plan) ?? available.find(p => p.id === "monthly") ?? available[0];
   if (!plan) return null;
   const deadline = Date.parse(catalog.presale.deadline);
   const closing = catalog.presale.active && !!lead.closingAt && +lead.closingAt === deadline - 24 * HOUR &&
@@ -103,17 +107,18 @@ function guidanceMessage(lead: Reminder, catalog: Catalog, now: Date) {
   const first = lead.step === 2;
   const confirm = !lead.confirmedAt;
   const focus = lead.focus || "gym";
-  const url = new URL(confirm ? API + "/coaching/reminders/confirm" : SITE + "/preventa");
+  const register = registration && !first && !confirm;
+  const url = new URL(confirm ? API + "/coaching/reminders/confirm" : SITE + (register ? "/asesorias" : "/preventa"));
   if (confirm) {
     url.searchParams.set("t", lead.token);
   } else {
     url.searchParams.set("enfoque", focus);
-    url.searchParams.set("plan", plan.id);
+    url.searchParams.set(register ? "comprar" : "plan", plan.id);
     url.searchParams.set("utm_source", "email");
     url.searchParams.set("utm_medium", "email");
     url.searchParams.set("utm_campaign", "guia_pesas");
-    url.searchParams.set("utm_content", lead.step < 100 ? "E" + lead.step : "general");
-    url.hash = closing || lead.plan ? "oferta" : "plan";
+    url.searchParams.set("utm_content", pending ? "registro_pendiente" : lead.step < 100 ? "E" + lead.step : "general");
+    if (!register) url.hash = closing || (lead.plan && !registration) ? "oferta" : "plan";
   }
   const date = (ms: number) => new Date(ms).toLocaleString("es-EC", {
     timeZone: "America/Guayaquil", day: "numeric", month: "long",
@@ -132,10 +137,29 @@ function guidanceMessage(lead: Reminder, catalog: Catalog, now: Date) {
       first ? "Te muestro un ejemplo de rutina con tres ejercicios, series y repeticiones. En tu plan, la academia te guía en cada descanso y te sugiere la próxima carga." : "",
       offer, +now < Date.parse(COACHING_LAUNCH) ? "Tu plan empieza el " + date(Date.parse(COACHING_LAUNCH)) + "." : "Tu plan empieza al confirmar el pago.",
       "Pagas el período completo por PayPhone. La renovación automática se puede cancelar en Mi cuenta → Pagos."],
-    cta: lead.plan || closing ? "Ver mi plan" : "Ver una rutina de ejemplo",
+    cta: registration ? "Ver mi rutina de ejemplo" : lead.plan || closing ? "Ver mi plan" : "Ver una rutina de ejemplo",
   };
+  if (register) {
+    copy.cta = pending ? "Continuar mi registro" : "Registrarme";
+    if (pending) {
+      copy.subject = "¿Pudiste completar tu registro en Scarlett Academy?";
+      copy.title = "¿Te ayudo a terminar tu registro?";
+      copy.paragraphs[0] = "Si te quedaste en el paso de PayPhone, revisa primero si recibiste la confirmación de pago. Si ya pagaste, responde a este correo y revisamos tu acceso.";
+      copy.paragraphs[1] = "Si todavía tienes el pago pendiente, aquí puedes volver a tu plan. Revisa el importe antes de confirmar.";
+      if (closing) copy.paragraphs.push("La preventa termina el " + date(deadline) + " a las 23:59 en Ecuador.");
+    } else if (!closing && lead.step === 3) {
+      copy.subject = "Así avanzas en tus primeras cuatro semanas";
+      copy.title = "Tu primer mes con pesas";
+      copy.paragraphs[0] = "En la primera semana eliges una carga que puedas controlar. En la segunda y la tercera, registra tus repeticiones para ver si te conviene subir el peso. En la cuarta, compara tu progreso con la primera sesión.";
+    } else if (!closing && lead.step === 4) {
+      copy.subject = "¿Cómo eliges el peso de tu próxima serie?";
+      copy.title = "Tu siguiente carga";
+      copy.paragraphs[0] = "Si hiciste diez repeticiones y podías hacer tres más, anota ese esfuerzo junto con los kilos. La academia usa tu registro para sugerirte la próxima carga. Si tienes dudas sobre tu equipo, respóndeme aquí.";
+    }
+  }
   return {
     to: lead.email, day: lead.step, ctaUrl: url.href, replyTo: REPLY_TO,
+    ...(pending ? { checkoutReminderAt: now } : {}),
     unsubscribeUrl: API + "/coaching/reminders/baja?t=" + lead.token,
     idempotencyKey: "scarlett-guidance/" + lead._id + "/" + lead.step, copy,
   };

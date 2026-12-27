@@ -1,7 +1,7 @@
 import { createHmac, randomBytes } from "node:crypto";
 import { setTimeout as pause } from "node:timers/promises";
 import { DEFAULT_PRESALE, type CoachingPlanId } from "../config/coaching";
-import { DIRECT_GUIDANCE, GUIDE_VERSIONS, GUIDANCE, HOUR, nextGuidance, nextReminder, reminderMessage } from "../config/presaleReminders";
+import { DIRECT_GUIDANCE, GUIDE_VERSIONS, GUIDANCE, HOUR, REGISTRATION_GUIDANCE, nextGuidance, nextReminder, reminderMessage } from "../config/presaleReminders";
 import { CustomError } from "../errors/customError.error";
 import { sendCoachingFollowUpEmail } from "../helpers/email.helper";
 import { CoachingIntake } from "../models/CoachingIntake";
@@ -31,15 +31,21 @@ export function parseRequest(input: unknown) {
     ...(guidance ? { consentVersion: body.consentVersion as string, focus: focus as string | undefined } : {}) };
 }
 
-async function suppressed(email: string, now: Date) {
+async function deliveryStatus(email: string, now: Date, pendingSince?: Date) {
   const [intake, user] = await Promise.all([
     CoachingIntake.exists({ "basics.email": email, $or: [{ status: "paid" }, { "followUp.unsubscribedAt": { $ne: null } }] }),
     User.findOne({ email }).select("_id accessUntil subscriptionStatus").lean(),
   ]);
-  if (intake || user?.subscriptionStatus === "active" || (user?.accessUntil && user.accessUntil > now)) return true;
-  return !!user && !!await Payment.exists({
-    user: user._id, environment: "prod", status: "approved", plan: { $ne: "reto" },
-  });
+  if (intake || user?.subscriptionStatus === "active" || (user?.accessUntil && user.accessUntil > now)) return { suppressed: true };
+  if (!user) return { suppressed: false };
+  const payments = { user: user._id, environment: "prod", plan: { $ne: "reto" } };
+  if (await Payment.exists({ ...payments, status: "approved" })) return { suppressed: true };
+  if (!pendingSince) return { suppressed: false };
+  const pending = await Payment.findOne({
+    ...payments, status: "pending", isTrial: { $ne: true }, coachingCheckout: { $exists: true },
+    createdAt: { $gte: pendingSince, $lte: now },
+  }).select("plan").sort({ createdAt: -1 }).lean();
+  return { suppressed: false, pendingPlan: pending?.plan };
 }
 
 export async function requestReminders(input: unknown, address: string, now = new Date()) {
@@ -48,7 +54,7 @@ export async function requestReminders(input: unknown, address: string, now = ne
   if (!secret || !process.env.RESEND_API_KEY || !process.env.RESEND_FROM_EMAIL) throw new CustomError("Avisos no disponibles.", 503);
   const { presale, plans } = await listPlans(now);
   const guidance = !!lead.consentVersion;
-  const direct = lead.consentVersion === DIRECT_GUIDANCE;
+  const direct = lead.consentVersion === DIRECT_GUIDANCE || lead.consentVersion === REGISTRATION_GUIDANCE;
   if (guidance && !process.env.GUIDANCE_REPLY_SECRET) throw new CustomError("Avisos no disponibles.", 503);
   if ((!guidance && (+now > cutoff || !presale.active)) ||
       !plans.some(p => p.available && (guidance || p.isPresale) && (!lead.plan || p.id === lead.plan))) {
@@ -57,7 +63,7 @@ export async function requestReminders(input: unknown, address: string, now = ne
   // La clave de red rota por hora. No guardar IP, pagos ni datos del cuestionario.
   const networkKey = createHmac("sha256", secret).update(Math.floor(+now / HOUR) + ":" + address).digest("hex");
   if (await PresaleReminder.countDocuments({ networkKey }).limit(12) >= 12) throw new CustomError("Intenta más tarde.", 429);
-  if (await suppressed(lead.email, now)) return;
+  if ((await deliveryStatus(lead.email, now)).suppressed) return;
   const _id = reminderId(lead.email);
   const data = { ...lead, consentAt: now, consentVersion: lead.consentVersion ?? version, networkKey,
     token: randomBytes(32).toString("hex"), expiresAt: new Date(guidance ? +now + 48 * HOUR : Math.min(cutoff, Date.parse(presale.deadline))),
@@ -123,8 +129,11 @@ async function deliver(lead: Reminder, catalog: Awaited<ReturnType<typeof listPl
     return "skipped";
   }
   if (guidance && !process.env.GUIDANCE_REPLY_SECRET) return "failed";
-  const message = reminderMessage(lead, catalog, now, end);
-  if (!message || await suppressed(lead.email, now)) {
+  const pendingSince = lead.consentVersion === REGISTRATION_GUIDANCE && lead.step > 2 && !lead.checkoutReminderAt
+    ? lead.consentAt : undefined;
+  const status = await deliveryStatus(lead.email, now, pendingSince);
+  const message = reminderMessage(lead, catalog, now, end, status.pendingPlan);
+  if (!message || status.suppressed) {
     await stop("suppressed");
     return "skipped";
   }
@@ -143,7 +152,7 @@ async function deliver(lead: Reminder, catalog: Awaited<ReturnType<typeof listPl
     ...("closingAt" in next ? { closingAt: next.closingAt } : {}) }
     : { nextAt: null, stopped: guidance ? null : "complete" };
   await PresaleReminder.updateOne(match, {
-    $set: changes,
+    $set: { ...changes, ...("checkoutReminderAt" in message ? { checkoutReminderAt: message.checkoutReminderAt } : {}) },
     $push: { sentAt: now },
   });
   return "sent";

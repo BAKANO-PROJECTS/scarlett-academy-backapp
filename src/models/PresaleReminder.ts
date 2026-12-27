@@ -18,6 +18,7 @@ export interface Reminder {
   confirmedAt?: Date;
   repliedAt?: Date;
   closingAt?: Date;
+  checkoutReminderAt?: Date;
   focus?: string;
   networkKey: string;
   token: string;
@@ -41,6 +42,7 @@ const schema = new Schema<Reminder>({
   confirmedAt: Date,
   repliedAt: Date,
   closingAt: Date,
+  checkoutReminderAt: Date,
   focus: { type: String, enum: ["casa", "gym", "gluteos", "progreso", "seguimiento"] },
   networkKey: { type: String, required: true },
   token: { type: String, required: true, unique: true },
