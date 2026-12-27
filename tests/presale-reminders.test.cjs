@@ -268,6 +268,9 @@ test("registro con consentimiento, un único recordatorio del plan pendiente y p
   assert.match(sent[0].html, /enfoque=gluteos.*#plan/);
   assert.match(sent[1].html, /comprar=quarterly.*registro_pendiente/);
   assert.match(sent[1].html, /Continuar mi registro/);
+  assert.match(sent[1].html, /Puedes cancelar la renovación cuando quieras/);
+  assert.match(sent[1].html, /Conservas el acceso hasta el final del período que ya pagaste/);
+  assert.match(sent[0].html, /Mi cuenta → Pagos/);
   assert.match(sent[1].html, /\$97/);
   assert.equal(pending.mock.callCount(), 1);
   assert.equal(lead.plan, "quarterly");

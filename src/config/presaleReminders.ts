@@ -28,7 +28,7 @@ export function nextReminder(lead: Pick<Reminder, "step" | "consentAt">, sent: D
 const messages = [
   ["Los planes de Scarlett Academy que pediste", "Elige tu plan", "Aquí tienes los precios y el enlace para continuar cuando quieras. Pedir estos avisos no genera ningún cobro."],
   ["¿En casa o en el gimnasio?", "Una rutina para tu semana", "En casa necesitas mancuernas. En el gimnasio entrenas con pesas y máquinas. Después del pago, responde siete preguntas para recibir una rutina adaptada a tus días y tu experiencia."],
-  ["¿Cuánto pagas y cuándo se renueva?", "Antes de inscribirte", "Pagas el período completo con PayPhone. Al terminar, se renueva por el importe y la frecuencia que autorizaste. Puedes cancelar la renovación en Mi cuenta → Pagos."],
+  ["¿Cuánto pagas y cuándo se renueva?", "Antes de inscribirte", "Pagas el período completo con PayPhone. Al terminar, se renueva por el importe y la frecuencia que autorizaste. Puedes cancelar la renovación cuando quieras en Mi cuenta → Pagos y conservar tu acceso hasta el final del período pagado."],
   ["La preventa de Scarlett Academy está por cerrar", "Revisa el precio de lanzamiento", "Si ya elegiste cuánto tiempo quieres entrenar, puedes volver al pago desde este correo. Comprueba el importe antes de confirmar."],
   ["Últimas horas de la preventa de Scarlett Academy", "Hoy cierra la preventa", "Este es el último aviso. Si quieres empezar con el precio de preventa, completa el pago antes del cierre."],
 ];
@@ -136,7 +136,8 @@ function guidanceMessage(lead: Reminder, catalog: Catalog, now: Date, pendingPla
     paragraphs: [closing ? "El precio de preventa termina el " + date(deadline) + " a las 23:59 en Ecuador." : intro,
       first ? "Te muestro un ejemplo de rutina con tres ejercicios, series y repeticiones. En tu plan, la academia te guía en cada descanso y te sugiere la próxima carga." : "",
       offer, +now < Date.parse(COACHING_LAUNCH) ? "Tu plan empieza el " + date(Date.parse(COACHING_LAUNCH)) + "." : "Tu plan empieza al confirmar el pago.",
-      "Pagas el período completo por PayPhone. La renovación automática se puede cancelar en Mi cuenta → Pagos."],
+      "Pagas el período completo por PayPhone. Al finalizar, tu plan se renueva automáticamente por el mismo importe.",
+      "<strong>Puedes cancelar la renovación cuando quieras.</strong> Entra en Mi cuenta → Pagos antes del próximo cobro. Conservas el acceso hasta el final del período que ya pagaste."],
     cta: registration ? "Ver mi rutina de ejemplo" : lead.plan || closing ? "Ver mi plan" : "Ver una rutina de ejemplo",
   };
   if (register) {
@@ -145,12 +146,14 @@ function guidanceMessage(lead: Reminder, catalog: Catalog, now: Date, pendingPla
       copy.subject = "¿Pudiste completar tu registro en Scarlett Academy?";
       copy.title = "¿Te ayudo a terminar tu registro?";
       copy.paragraphs[0] = "Si te quedaste en el paso de PayPhone, revisa primero si recibiste la confirmación de pago. Si ya pagaste, responde a este correo y revisamos tu acceso.";
-      copy.paragraphs[1] = "Si todavía tienes el pago pendiente, aquí puedes volver a tu plan. Revisa el importe antes de confirmar.";
+      copy.paragraphs[1] = "Si te quedó una duda sobre tu plan o cómo pagar, puedes responderme aquí. Para retomar tu registro, revisa el importe y confirma en PayPhone.";
       if (closing) copy.paragraphs.push("La preventa termina el " + date(deadline) + " a las 23:59 en Ecuador.");
     } else if (!closing && lead.step === 3) {
-      copy.subject = "Así avanzas en tus primeras cuatro semanas";
-      copy.title = "Tu primer mes con pesas";
-      copy.paragraphs[0] = "En la primera semana eliges una carga que puedas controlar. En la segunda y la tercera, registra tus repeticiones para ver si te conviene subir el peso. En la cuarta, compara tu progreso con la primera sesión.";
+      copy.subject = plan.id === "monthly" ? "¿Y si solo quiero entrenar un mes?" : "¿Puedo cancelar la renovación de mi plan?";
+      copy.title = "Tú decides si continúas";
+      copy.paragraphs[0] = plan.id === "monthly"
+        ? "Puedes empezar con un mes y decidir después si sigues. En tu primera sesión anota los kilos y las repeticiones. Cuatro semanas después, compara ese registro con tu última sesión."
+        : "Elige el tiempo que quieres entrenar conmigo. Durante tu primer mes, registra las cargas de cada ejercicio para saber cuándo subir el peso y comparar tus avances.";
     } else if (!closing && lead.step === 4) {
       copy.subject = "¿Cómo eliges el peso de tu próxima serie?";
       copy.title = "Tu siguiente carga";
