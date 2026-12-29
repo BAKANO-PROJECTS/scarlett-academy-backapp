@@ -1,7 +1,7 @@
 import { createHash, randomInt } from "node:crypto";
 import { waitUntil } from "@vercel/functions";
 import { COACHING_PLANS, type CoachingPlanId } from "../config/coaching";
-import { ConversionReview, ConversionVisit, type Offer } from "../models/Conversion";
+import { ConversionReview, ConversionVisit, type Layout, type Offer } from "../models/Conversion";
 import { Payment } from "../models/Payment";
 import { decide, initial, type Counts, type Decision, type Stats, type Variant } from "./conversionDecision";
 
@@ -18,21 +18,32 @@ function period(now: Date) {
 const hash = (value: string) => createHash("sha256").update(value).digest("hex");
 const visitKey = (id: string, offer: Offer, since: string) => hash(`${offer}:${since}:${id.toLowerCase()}`);
 const empty = (): Counts => ({ views: 0, selections: 0, checkouts: 0, purchases: 0 });
+const monthlyAds = new Set(["SC13", "SC16", "SC20", "SC22V", "SC23", "SC24"]);
+const counters = {
+  views: { $sum: 1 },
+  selections: { $sum: { $cond: ["$selectedPlan", 1, 0] } },
+  checkouts: { $sum: { $cond: [{ $gt: [{ $size: { $ifNull: ["$attempts", []] } }, 0] }, 1, 0] } },
+  purchases: { $sum: { $cond: ["$purchased", 1, 0] } },
+};
 
 async function statistics(offer: Offer, since: string, today: string, includeToday: boolean) {
   const stats: Stats = { control: empty(), clarity: empty(), action: empty() };
   const rows = await ConversionVisit.aggregate<Counts & { _id: Variant }>([
     { $match: { offer, since, day: { $gte: since, [includeToday ? "$lte" : "$lt"]: today } } },
-    { $group: {
-      _id: "$variant",
-      views: { $sum: 1 },
-      selections: { $sum: { $cond: ["$selectedPlan", 1, 0] } },
-      checkouts: { $sum: { $cond: [{ $gt: [{ $size: { $ifNull: ["$attempts", []] } }, 0] }, 1, 0] } },
-      purchases: { $sum: { $cond: ["$purchased", 1, 0] } },
-    } },
+    { $group: { _id: "$variant", ...counters } },
   ]).option({ maxTimeMS: 3000 });
   for (const { _id, ...counts } of rows) stats[_id] = counts;
   return stats;
+}
+
+async function layoutStatistics(today: string) {
+  const layouts: Record<Layout, Counts> = { sample: empty(), offer: empty() };
+  const rows = await ConversionVisit.aggregate<Counts & { _id: Layout }>([
+    { $match: { offer: "presale", day: { $lte: today }, layout: { $in: ["sample", "offer"] } } },
+    { $group: { _id: "$layout", ...counters } },
+  ]).option({ maxTimeMS: 3000 });
+  for (const { _id, ...counts } of rows) layouts[_id] = counts;
+  return layouts;
 }
 
 async function latest(offer: Offer, today: string) {
@@ -85,24 +96,22 @@ export async function summary(now = new Date()) {
   const { offer, today } = period(now);
   const decision = (await latest(offer, today))?.decision ?? initial(today);
   const from = dayFormat.format(new Date(+now - 29 * 86400000));
-  const [stats, links] = await Promise.all([
+  const [stats, layouts, links] = await Promise.all([
     statistics(offer, decision.since, today, true),
+    layoutStatistics(today),
     ConversionVisit.aggregate([
       { $match: { offer, day: { $gte: from, $lte: today }, focus: { $exists: true } } },
       { $group: {
         _id: { focus: "$focus", channel: "$channel", creative: "$creative" },
-        views: { $sum: 1 },
+        ...counters,
         guideOpened: { $sum: { $cond: ["$guideOpened", 1, 0] } },
         guideStarted: { $sum: { $cond: ["$guideStarted", 1, 0] } },
         guideSubmitted: { $sum: { $cond: ["$guideSubmitted", 1, 0] } },
-        selections: { $sum: { $cond: ["$selectedPlan", 1, 0] } },
-        checkouts: { $sum: { $cond: [{ $gt: [{ $size: { $ifNull: ["$attempts", []] } }, 0] }, 1, 0] } },
-        purchases: { $sum: { $cond: ["$purchased", 1, 0] } },
       } },
       { $sort: { purchases: -1, views: -1 } },
     ]).option({ maxTimeMS: 3000 }),
   ]);
-  return { offer, today, decision, stats, links: links.map(({ _id, ...counts }) => ({ ..._id, ...counts })) };
+  return { offer, today, decision, stats, layouts, links: links.map(({ _id, ...counts }) => ({ ..._id, ...counts })) };
 }
 
 export function campaignOrigin(input: unknown) {
@@ -114,7 +123,7 @@ export function campaignOrigin(input: unknown) {
 }
 
 type Event = { visitId: string } & (
-  { event: "view"; focus?: string; channel?: string; creative?: string } |
+  { event: "view"; focus?: string; channel?: string; creative?: string; experiment?: "monthly-offer" } |
   { event: "guideOpened" | "guideStarted" | "guideSubmitted" } |
   { event: "select"; plan: CoachingPlanId }
 );
@@ -123,11 +132,13 @@ export function validEvent(body: unknown): body is Event {
   const { visitId, event, plan } = body as Record<string, unknown>;
   if (typeof visitId !== "string" || !uuid.test(visitId)) return false;
   if (event === "view") {
-    if (Object.keys(body).length === 2) return true;
-    const { focus } = body as Record<string, unknown>;
-    return Object.keys(body).length === 5 &&
-      typeof focus === "string" && ["gluteos", "casa", "gym", "progreso", "seguimiento"].includes(focus) &&
-      !!campaignOrigin(body);
+    const size = Object.keys(body).length;
+    if (size === 2) return true;
+    const { focus, experiment } = body as Record<string, unknown>;
+    const origin = campaignOrigin(body);
+    if (!origin || typeof focus !== "string" || !["gluteos", "casa", "gym", "progreso", "seguimiento"].includes(focus)) return false;
+    if (size === 5) return true;
+    return size === 6 && experiment === "monthly-offer" && origin.channel === "meta" && monthlyAds.has(origin.creative);
   }
   if (event === "guideOpened" || event === "guideStarted" || event === "guideSubmitted") {
     return Object.keys(body).length === 2;
@@ -136,18 +147,21 @@ export function validEvent(body: unknown): body is Event {
     typeof plan === "string" && Object.hasOwn(COACHING_PLANS, plan);
 }
 
-export async function recordEvent(event: Event, now = new Date()): Promise<Variant | null> {
+export async function recordEvent(event: Event, now = new Date()): Promise<Variant | { variant: Variant; layout: Layout } | null> {
   const { offer, today } = period(now);
   if (event.event === "view") {
     const { stage, active, challenger, since } = await dailyReview(offer, today);
     const variant = stage === "testing" && challenger && randomInt(2) ? challenger : active;
+    const experiment = offer === "presale" && event.experiment === "monthly-offer";
+    // El reparto es independiente de la ronda de textos. Solo se asigna al insertar una visita nueva.
+    const layout = experiment ? (parseInt(hash("monthly-offer:" + event.visitId.toLowerCase())[0]!, 16) < 8 ? "sample" : "offer") : undefined;
     const record = await ConversionVisit.findOneAndUpdate(
       { _id: visitKey(event.visitId, offer, since) },
-      { $setOnInsert: { day: today, offer, since, variant,
+      { $setOnInsert: { day: today, offer, since, variant, layout,
         focus: event.focus, channel: event.channel, creative: event.creative } },
-      { upsert: true, new: true, runValidators: true, projection: { variant: 1 } },
+      { upsert: true, new: true, runValidators: true, projection: { variant: 1, layout: 1 } },
     ).lean();
-    return record.variant;
+    return experiment && record.layout ? { variant: record.variant, layout: record.layout } : record.variant;
   }
 
   const current = await latest(offer, today);

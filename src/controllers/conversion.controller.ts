@@ -28,9 +28,9 @@ export async function record(req: Request, res: Response) {
   if (!req.is("application/json") || !validEvent(req.body)) return void res.sendStatus(400);
   if (overLimit()) return void res.sendStatus(429);
   try {
-    const variant = await recordEvent(req.body);
-    if (!variant) return void res.sendStatus(404);
-    res.json({ data: { variant } });
+    const assigned = await recordEvent(req.body);
+    if (!assigned) return void res.sendStatus(404);
+    res.json({ data: typeof assigned === "string" ? { variant: assigned } : assigned });
   } catch {
     res.sendStatus(503);
   }

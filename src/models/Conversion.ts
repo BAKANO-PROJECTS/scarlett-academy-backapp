@@ -3,6 +3,7 @@ import type { Decision, Variant } from "../services/conversionDecision";
 import { COACHING_PLANS, type CoachingPlanId } from "../config/coaching";
 
 export type Offer = "presale" | "regular";
+export type Layout = "sample" | "offer";
 const variants = ["control", "clarity", "action"];
 
 interface Visit {
@@ -11,6 +12,7 @@ interface Visit {
   day: string;
   since: string;
   variant: Variant;
+  layout?: Layout;
   selectedPlan?: CoachingPlanId;
   attempts?: string[];
   purchased?: boolean;
@@ -29,6 +31,7 @@ const visit = new Schema<Visit>({
   day: { type: String, required: true },
   since: { type: String, required: true },
   variant: { type: String, required: true, enum: variants },
+  layout: { type: String, enum: ["sample", "offer"] },
   selectedPlan: { type: String, enum: Object.keys(COACHING_PLANS) },
   attempts: { type: [String], default: undefined },
   purchased: Boolean,

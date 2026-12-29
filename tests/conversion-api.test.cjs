@@ -122,6 +122,52 @@ test("los códigos de campaña admiten uno o dos dígitos sin aceptar datos pers
   }
 });
 
+const experiment = { ...view, focus: "gluteos", channel: "meta", creative: "SC22V", experiment: "monthly-offer" };
+
+test("la prueba de oferta exige opt-in explícito de los seis anuncios de Meta", () => {
+  for (const creative of ["SC13", "SC16", "SC20", "SC22V", "SC23", "SC24"]) {
+    assert.equal(validEvent({ ...experiment, creative }), true, creative);
+  }
+  for (const invalid of [
+    { ...experiment, creative: "SC1" }, { ...experiment, channel: "email" },
+    { ...experiment, focus: "otro" }, { ...experiment, experiment: "other" },
+    { ...experiment, layout: "offer" }, { ...experiment, email: "x@example.invalid" },
+    { ...view, experiment: "monthly-offer" }, { ...view, event: "select", plan: "monthly", experiment: "monthly-offer" },
+  ]) assert.equal(validEvent(invalid), false);
+});
+
+test("el orden es estable, independiente del texto y no incorpora visitas anteriores", async t => {
+  const now = new Date("2026-12-29T16:00:00Z");
+  t.mock.timers.enable({ apis: ["Date"], now: +now });
+  const decision = { since: "2026-12-26", active: "clarity", stage: "winner" };
+  t.mock.method(ConversionReview, "findOne", () => ({ sort() { return this; }, lean: async () => ({
+    decision, _id: "presale:2026-12-29",
+  }) }));
+  const visits = new Map();
+  t.mock.method(ConversionVisit, "findOneAndUpdate", ({ _id }, { $setOnInsert }, options) => {
+    assert.equal(options.upsert, true);
+    if (!visits.has(_id)) visits.set(_id, $setOnInsert);
+    return { lean: async () => visits.get(_id) };
+  });
+  const send = async body => {
+    const response = await fetch(url + "/coaching/conversion", { method: "POST", headers, body: JSON.stringify(body) });
+    assert.equal(response.status, 200);
+    return (await response.json()).data;
+  };
+  const url = await api(t);
+  process.env.VERCEL_ENV = "production";
+  const legacy = { ...experiment, visitId: randomUUID() };
+  const { experiment: _, ...oldView } = legacy;
+  assert.deepEqual(await send(oldView), { variant: "clarity" });
+  assert.deepEqual(await send(legacy), { variant: "clarity" });
+  const assigned = await send(experiment);
+  assert.equal(assigned.variant, "clarity");
+  assert.ok(["sample", "offer"].includes(assigned.layout));
+  assert.deepEqual(await send({ ...experiment, visitId: experiment.visitId.toUpperCase() }), assigned);
+  assert.deepEqual(await send({ ...oldView, visitId: experiment.visitId }), { variant: "clarity" });
+  assert.equal(visits.size, 2);
+});
+
 test("el formulario solo mide etapas anónimas y conserva los pasos cuando llegan fuera de orden", async t => {
   t.mock.method(ConversionReview, "findOne", () => ({ sort() { return this; }, lean: async () => ({ decision: { since: "2026-12-27" } }) }));
   const data = {};
@@ -197,13 +243,29 @@ test("atomic review, anonymous attribution, repeat checkouts, separate offers an
   assert.deepEqual((await summary()).stats.control, { views: 1, selections: 1, checkouts: 1, purchases: 1 });
   assert.deepEqual((await summary()).links, [{
     focus: "gluteos", channel: "meta", creative: "L1", views: 1, selections: 1, checkouts: 1, purchases: 1,
+    guideOpened: 0, guideStarted: 0, guideSubmitted: 0,
   }]);
   const regular = new Date("2027-01-12T05:00:00Z");
+  const before = new Date(+regular - 1);
+  const empty = { views: 0, selections: 0, checkouts: 0, purchases: 0 };
+  assert.deepEqual((await summary(before)).layouts, { sample: empty, offer: empty });
+  const participant = { ...experiment, visitId: randomUUID() };
+  const assignedLayout = await recordEvent(participant, before);
+  assert.ok(["offer", "sample"].includes(assignedLayout.layout));
+  assert.deepEqual(await recordEvent(participant, before), assignedLayout);
+  await recordEvent({ ...select, visitId: participant.visitId }, before);
+  const visit = await ConversionVisit.findOne({ layout: assignedLayout.layout }).lean();
+  await ConversionVisit.updateOne({ _id: visit._id }, { $set: { attempts: ["a", "b"], purchased: true } });
+  const layoutReport = (await summary(before)).layouts;
+  assert.deepEqual(layoutReport[assignedLayout.layout], { views: 1, selections: 1, checkouts: 1, purchases: 1 });
+  assert.deepEqual(layoutReport[assignedLayout.layout === "offer" ? "sample" : "offer"], empty);
   if (+new Date() < +regular) {
     assert.equal((await summary(regular)).stats.control.views, 0);
     assert.equal((await summary(new Date(+regular - 1))).offer, "presale");
   }
   const day = new Date(Math.max(Date.now(), +regular));
+  assert.equal(await recordEvent(participant, day), "control");
+  assert.deepEqual((await summary(day)).layouts, layoutReport);
   await recordEvent(view, day);
   const since = (await summary(day)).decision.since;
   await ConversionVisit.insertMany(Array.from({ length: 500 }, () => ({
