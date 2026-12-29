@@ -16,7 +16,6 @@ router.post("/confirm", paymentController.confirm);
 router.get("/confirm", paymentController.confirm);
 router.post(
   "/resend-welcome",
-  authMiddleware,
   adminMiddleware,
   paymentController.resendWelcomeEmail,
 );
