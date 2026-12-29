@@ -118,6 +118,9 @@ export async function confirmPayment(id: string, clientTxId: string, cardToken?:
       if (!payment.plainPassword) {
         payment.plainPassword = generatePassword();
         user.password = await hashPassword(payment.plainPassword);
+        user.$inc("sessionVersion", 1);
+        user.resetToken = null;
+        user.resetTokenExpires = null;
         await payment.save();
       }
       // Suma los meses comprados sobre el acceso vigente (si aún no venció).
