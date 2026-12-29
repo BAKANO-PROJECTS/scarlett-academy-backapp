@@ -1,13 +1,10 @@
 import jwt from "jsonwebtoken";
 import crypto from "crypto";
+import type { JwtPayload } from "../types/AuthRequest";
 
-export function generateAccessToken(payload: {
-  userId: string;
-  email: string;
-  accountType: string;
-}): string {
+export function generateAccessToken(payload: JwtPayload): string {
   return jwt.sign(payload, process.env.JWT_SECRET as string, {
-    expiresIn: "7d",
+    expiresIn: "21d",
   });
 }
 
