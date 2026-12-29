@@ -1,5 +1,5 @@
 import { sendMilestone } from "./metaPixel.service";
-import { User } from "../models/User";
+import { User, type IUser } from "../models/User";
 import { CustomError } from "../errors/customError.error";
 import { hashPassword, comparePassword } from "../helpers/password.helper";
 import {
@@ -14,6 +14,15 @@ import {
   sendPasswordResetConfirmationEmail,
 } from "../helpers/email.helper";
 import { cloudinary } from "../config/cloudinary";
+
+function sessionFor(user: IUser) {
+  return generateAccessToken({
+    userId: user._id.toString(),
+    email: user.email,
+    accountType: user.role,
+    sessionVersion: user.sessionVersion,
+  });
+}
 
 function sanitizeUser(user: InstanceType<typeof User>) {
   return {
@@ -77,13 +86,7 @@ export async function verifyEmail(token: string) {
   user.verificationTokenExpires = null;
   await user.save();
 
-  const accessToken = generateAccessToken({
-    userId: user._id.toString(),
-    email: user.email,
-    accountType: user.role,
-  });
-
-  return { user: sanitizeUser(user), token: accessToken };
+  return { user: sanitizeUser(user), token: sessionFor(user) };
 }
 
 export async function login(email: string, password: string) {
@@ -101,11 +104,7 @@ export async function login(email: string, password: string) {
     throw new CustomError("Account not verified. Check your email.", 403);
   }
 
-  const token = generateAccessToken({
-    userId: user._id.toString(),
-    email: user.email,
-    accountType: user.role,
-  });
+  const token = sessionFor(user);
 
   sendLoginEmail(user.email, user.name).catch(() => {});
 
@@ -147,6 +146,26 @@ export async function updateProfile(
   return sanitizeUser(user);
 }
 
+async function replacePassword(user: IUser, newPassword: string, resetToken?: string) {
+  const password = await hashPassword(newPassword);
+  // Una sola escritura invalida las sesiones y consume cualquier enlace pendiente.
+  const result = await User.updateOne(
+    {
+      _id: user._id,
+      password: user.password,
+      ...(resetToken && { resetToken, resetTokenExpires: { $gt: new Date() } }),
+    },
+    {
+      $set: { password, resetToken: null, resetTokenExpires: null },
+      $inc: { sessionVersion: 1 },
+    },
+  );
+  if (!result.matchedCount) {
+    if (resetToken) throw new CustomError("Invalid or expired token", 400);
+    throw new CustomError("Invalid or expired token", 401);
+  }
+}
+
 export async function changePassword(
   userId: string,
   currentPassword: string,
@@ -162,8 +181,7 @@ export async function changePassword(
     throw new CustomError("Current password is incorrect", 401);
   }
 
-  user.password = await hashPassword(newPassword);
-  await user.save();
+  await replacePassword(user, newPassword);
 }
 
 export async function uploadProfilePicture(
@@ -245,10 +263,7 @@ export async function resetPassword(token: string, newPassword: string) {
     throw new CustomError("Invalid or expired token", 400);
   }
 
-  user.password = await hashPassword(newPassword);
-  user.resetToken = null;
-  user.resetTokenExpires = null;
-  await user.save();
+  await replacePassword(user, newPassword, token);
 
   sendPasswordResetConfirmationEmail(user.email, user.name).catch((err) => {
     console.error("Failed to send password reset confirmation email:", err);
