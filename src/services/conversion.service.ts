@@ -109,7 +109,7 @@ export function campaignOrigin(input: unknown) {
   if (!input || typeof input !== "object") return;
   const { channel, creative } = input as Record<string, unknown>;
   if (typeof channel !== "string" || !["meta", "instagram", "tiktok", "sk", "whatsapp", "email", "directo"].includes(channel) ||
-      typeof creative !== "string" || !/^(?:[A-Z]{1,2}[1-9][0-9]?|general|registro_pendiente)$/.test(creative)) return;
+      typeof creative !== "string" || !/^(?:[A-Z]{1,2}[1-9][0-9]?|SC22V|general|registro_pendiente)$/.test(creative)) return;
   return { channel, creative };
 }
 
