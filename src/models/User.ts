@@ -5,6 +5,7 @@ export interface IUser extends Document {
   lastName: string;
   email: string;
   password: string;
+  sessionVersion: number;
   profilePicture?: string;
   isVerified: boolean;
   verificationToken: string | null;
@@ -37,6 +38,7 @@ const userSchema = new Schema<IUser>(
       trim: true,
     },
     password: { type: String, required: true },
+    sessionVersion: { type: Number, default: 0 },
     profilePicture: { type: String, default: null },
     isVerified: { type: Boolean, default: false },
     verificationToken: { type: String, default: null },
