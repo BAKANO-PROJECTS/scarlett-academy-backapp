@@ -114,10 +114,10 @@ const view = { event: "view", visitId: randomUUID() };
 
 test("los códigos de campaña admiten uno o dos dígitos sin aceptar datos personales", () => {
   const tagged = { ...view, focus: "gym", channel: "meta" };
-  for (const creative of ["L1", "SC1", "SC2", "SC13", "SC16", "SC20", "SC21", "general"]) {
+  for (const creative of ["L1", "SC1", "SC2", "SC13", "SC16", "SC20", "SC21", "SC22V", "general"]) {
     assert.equal(validEvent({ ...tagged, creative }), true, creative);
   }
-  for (const creative of ["SC0", "SC01", "SC100", "SC16@example.com", "SC16.1"]) {
+  for (const creative of ["SC0", "SC01", "SC100", "SC23V", "SC22V@example.com", "SC16@example.com", "SC16.1"]) {
     assert.equal(validEvent({ ...tagged, creative }), false, creative);
   }
 });
