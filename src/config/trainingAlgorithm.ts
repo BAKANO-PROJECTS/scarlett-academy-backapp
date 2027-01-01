@@ -84,14 +84,13 @@ export function chooseTemplate(a: CoachingAnswers, age: number, archetype: Coach
     return { key: "mas_40_salud", place: "home", reason: "Entrenas en casa sin equipo: plan con tu peso corporal y objetos de casa." };
   }
   const place = a.place === "gym" ? "gym" : "home";
-  if (archetype) return { key: archetype, place, reason: "Armado según tu objetivo, cómo responde tu cuerpo y los días que puedes entrenar." };
-  if (a.days === "5+") return { key: "estancada", place, reason: "Entrenas 5 días o más: bloques por zonas." };
+  if (a.days === "5+") return { key: "estancada", place, reason: place === "home" ? "En casa, distribuyes el trabajo por zonas en 4 sesiones." : "Entrenas 5 días por semana con bloques por zonas." };
   if (a.days === "4") return { key: "flaca_pierna", place, reason: "Entrenas 4 días: superior e inferior." };
   const beginner = a.experience === "never" || a.experience === "cardio_only";
-  if (age >= 40 || a.goal === "strength" || beginner) {
-    return { key: "mas_40_salud", place, reason: "Entrenas 2–3 días: cuerpo completo, con técnica y cargas que suben poco a poco." };
+  if (age >= 40 || a.goal === "strength" || beginner || archetype === "mas_40_salud") {
+    return { key: "mas_40_salud", place, reason: "Cuerpo completo, con técnica y cargas que suben poco a poco." };
   }
-  return { key: "mama_sin_tiempo", place, reason: "Entrenas 2–3 días: cuerpo completo de 30–40 minutos." };
+  return { key: "mama_sin_tiempo", place, reason: "Sesiones de cuerpo completo de 30–40 minutos." };
 }
 
 /** Agrupa las filas de la plantilla en días ("A", "B" o "1".."5"). */
@@ -122,8 +121,8 @@ export function buildDays(template: ArchetypeTemplate, place: "gym" | "home", co
 }
 
 /** Sesiones de cada semana. A/B alterna (A-B-A, B-A-B); los demás siguen el orden de días. */
-export function buildSchedule(dayKeys: string[]): string[][] {
-  if (dayKeys.length === 2) {
+export function buildSchedule(dayKeys: string[], daysPerWeek = 3): string[][] {
+  if (dayKeys.length === 2 && daysPerWeek === 3) {
     const [a, b] = dayKeys as [string, string];
     return [[a, b, a], [b, a, b], [a, b, a], [b, a, b]];
   }
