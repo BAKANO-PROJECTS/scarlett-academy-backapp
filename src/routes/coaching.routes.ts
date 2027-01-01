@@ -10,6 +10,7 @@ const router = Router();
 router.post("/reminders", reminders.request);
 router.post("/routine", routine.create);
 router.post("/routine/resume", routine.resume);
+router.post("/routine/mail", routine.mail);
 router.post("/routine/video", routine.video);
 router.post("/routine/progress", routine.progress);
 router.get("/reminders/confirm", reminders.confirm);

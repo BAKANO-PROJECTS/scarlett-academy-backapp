@@ -3,7 +3,7 @@ import { SITE } from "../config/presaleReminders";
 import { routineRows } from "../config/routine";
 import { CustomError } from "../errors/customError.error";
 import { routineLead } from "../services/academyMeta.service";
-import { createRoutine, loadRoutine } from "../services/coaching/routine";
+import { createRoutine, loadRoutine, routineMail } from "../services/coaching/routine";
 import { routinePreview } from "../services/coaching/stream";
 import { canMeasure } from "./conversion.controller";
 
@@ -34,6 +34,8 @@ export const resume = endpoint(async req => {
   const profile = await loadRoutine(req.body?.reference);
   return { ...profile, rows: routineRows(profile) };
 });
+
+export const mail = endpoint(req => routineMail(req.body?.reference));
 
 export const video = endpoint(async req => {
   const profile = await loadRoutine(req.body?.reference);

@@ -87,6 +87,7 @@ export async function checkoutDirect(body: unknown, requestOrigin?: string, ip?:
         termsAcceptedAt: now,
         termsVersion: TERMS_VERSION,
         measureMeta,
+        ...(b.checkoutFollowUp === true && !test && !b.trial ? { checkoutFollowUp: true } : {}),
         origin: measureMeta ? campaignOrigin(b.origin) : undefined,
         recurringConsentAt: now,
         recurringConsentIp: ip ?? null,
@@ -122,7 +123,7 @@ export async function completePaidIntake(userId: string, body: unknown) {
   if (await CoachingIntake.exists(key)) return result;
 
   const b = (body ?? {}) as Record<string, unknown>;
-  const { basics: contact, routine: _routine, ...consent } = payment.coachingCheckout;
+  const { basics: contact, routine: _routine, checkoutFollowUp: _checkoutFollowUp, ...consent } = payment.coachingCheckout;
   const basics = parseBasics({ ...(b.basics as object), ...contact, email: user.email });
   const answers = parseAnswers(b.answers);
   let intake;

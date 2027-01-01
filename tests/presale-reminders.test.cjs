@@ -8,7 +8,7 @@ const { PresaleReminder, reminderId } = require("../dist/models/PresaleReminder"
 const { CoachingIntake } = require("../dist/models/CoachingIntake");
 const { Payment } = require("../dist/models/Payment");
 const { User } = require("../dist/models/User");
-const { HOUR, nextReminder, reminderMessage, nextGuidance, GUIDANCE, DIRECT_GUIDANCE, REGISTRATION_GUIDANCE } = require("../dist/config/presaleReminders");
+const { HOUR, nextReminder, reminderMessage, nextGuidance, nextCheckout, GUIDANCE, DIRECT_GUIDANCE, REGISTRATION_GUIDANCE } = require("../dist/config/presaleReminders");
 const { listPlans } = require("../dist/services/coaching/pricing");
 const { Setting } = require("../dist/models/Setting");
 const { parseRequest, requestReminders, dispatchReminders, notePurchase, reminderSummary, prioritizePendingCheckouts } =
@@ -252,6 +252,32 @@ test("la casilla de autorización activa la guía sin confirmación adicional", 
   assert.match(email.copy.paragraphs.join(" "), /Hip thrust.*\$37.*\$97.*\$177.*\$297/);
   assert.match(email.copy.subject, /rutina de ejemplo y los precios/);
   assert.equal(nextGuidance(guide, first, end).at, +first + 24 * HOUR);
+});
+
+test("la sesión por correo coincide con las respuestas y el pago pendiente tiene tres horarios", async t => {
+  t.mock.method(Setting, "findOne", () => ({ lean: async () => null }));
+  const catalog = await listPlans(first);
+  const reference = randomBytes(32).toString("hex");
+  const lead = { _id: "guide", email: request.email, token: "private", confirmedAt: first, step: 2,
+    consentVersion: "guia-pesas-v5", routineReference: reference, sentAt: [] };
+  const mail = reminderMessage(lead, catalog, first, end, undefined,
+    { place: "home_equipment", goal: "glutes", experience: "beginner", completedFirst: false });
+  assert.match(mail.copy.paragraphs.join(" "), /Hip thrust con mancuerna.*1 × 8.*Peso muerto rumano con mancuernas.*Sentadilla sumo/);
+  assert.equal(new URL(mail.ctaUrl).hash, "#r=" + reference);
+  const started = new Date("2027-01-02T06:00:00-05:00");
+  let slot = nextCheckout(started, started);
+  const slots = [];
+  while (slot) {
+    slots.push((slot.getUTCHours() + 19) % 24);
+    assert.ok(+slot < +started + 72 * HOUR);
+    slot = nextCheckout(started, slot);
+  }
+  assert.deepEqual(slots, [9, 14, 19, 9, 14, 19, 9, 14, 19]);
+  const followup = reminderMessage({ ...lead, checkoutStartedAt: started, step: 5, checkoutReminderAt: first },
+    catalog, nextCheckout(started, started), end, "quarterly");
+  assert.match(followup.ctaUrl, /comprar=quarterly/);
+  assert.match(followup.copy.paragraphs.join(" "), /\$97/);
+  assert.equal(followup.copy.cta, "Continuar mi pago");
 });
 
 test("un intento pendiente adelanta el próximo envío autorizado una hora después, sin reiniciar bajas", async t => {

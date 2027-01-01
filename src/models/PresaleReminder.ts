@@ -19,10 +19,12 @@ export interface Reminder {
   repliedAt?: Date;
   closingAt?: Date;
   checkoutReminderAt?: Date;
+  checkoutStartedAt?: Date;
   focus?: string;
   networkKey: string;
   token: string;
   routineReference?: string;
+  lastRoutineAt?: Date;
   expiresAt: Date;
   nextAt: Date | null;
   step: number;
@@ -44,10 +46,12 @@ const schema = new Schema<Reminder>({
   repliedAt: Date,
   closingAt: Date,
   checkoutReminderAt: Date,
+  checkoutStartedAt: Date,
   focus: { type: String, enum: ["casa", "gym", "gluteos", "progreso", "seguimiento"] },
   networkKey: { type: String, required: true },
   token: { type: String, required: true, unique: true },
   routineReference: String,
+  lastRoutineAt: Date,
   expiresAt: { type: Date, required: true },
   nextAt: { type: Date, index: true },
   step: { type: Number, default: 1 },

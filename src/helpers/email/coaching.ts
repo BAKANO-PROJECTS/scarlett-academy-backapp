@@ -172,7 +172,7 @@ export async function sendCoachingFollowUpEmail(input: {
   day: number;
   idempotencyKey?: string;
   replyTo?: string;
-}): Promise<void> {
+}): Promise<string | undefined> {
   // Rota la foto para que cada día se vea distinto.
   const photos = ["sk-13", "sk-15", "sk-09", "sk-14"];
   const hero = `${CLD}/w_1200,h_640,c_fill,g_face,q_auto,f_jpg/metodosk/${photos[input.day % photos.length]}`;
@@ -181,7 +181,7 @@ export async function sendCoachingFollowUpEmail(input: {
   const body = input.copy.paragraphs.filter(Boolean)
     .map((p) => `<p style="margin:0 0 14px;font:15px/1.6 Arial,sans-serif;color:#4D3B33;">${p}</p>`).join("");
 
-  const { error } = await getResend().emails.send({
+  const { error, data } = await getResend().emails.send({
     from: input.replyTo ? "Scarlett Córdova <" + input.replyTo + ">" : getSender(),
     to: input.to,
     subject: input.copy.subject,
@@ -218,4 +218,5 @@ export async function sendCoachingFollowUpEmail(input: {
 </body></html>`,
   }, input.idempotencyKey ? { idempotencyKey: input.idempotencyKey } : undefined);
   if (error) throw new Error(error.message);
+  return data?.id;
 }

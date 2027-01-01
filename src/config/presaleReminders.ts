@@ -1,4 +1,5 @@
 import { COACHING_LAUNCH } from "./coaching";
+import { routineRows, type RoutineProfile } from "./routine";
 import type { Reminder } from "../models/PresaleReminder";
 import type { listPlans } from "../services/coaching/pricing";
 
@@ -35,8 +36,8 @@ const messages = [
   ["Últimas horas de la preventa de Scarlett Academy", "Hoy cierra la preventa", "Este es el último aviso. Si quieres empezar con el precio de preventa, completa el pago antes del cierre."],
 ];
 
-export function reminderMessage(lead: Reminder, catalog: Catalog, now: Date, end: number, pendingPlan?: string) {
-  if (GUIDE_VERSIONS.includes(lead.consentVersion)) return guidanceMessage(lead, catalog, now, pendingPlan);
+export function reminderMessage(lead: Reminder, catalog: Catalog, now: Date, end: number, pendingPlan?: string, profile?: RoutineProfile) {
+  if (GUIDE_VERSIONS.includes(lead.consentVersion)) return guidanceMessage(lead, catalog, now, pendingPlan, profile);
   const offers = catalog.plans.filter(p => p.available && p.isPresale && (!lead.plan || p.id === lead.plan));
   if (!offers.length) return null;
   const [subject, title, intro] = messages[lead.step - 1];
@@ -95,11 +96,22 @@ const topics = [
   ["Seguimiento con Scarlett", "Con el semestral tienes una reunión grupal cada mes. El Anual VIP también incluye una sesión individual conmigo cada dos meses."],
 ];
 
-function guidanceMessage(lead: Reminder, catalog: Catalog, now: Date, pendingPlan?: string) {
+// Tres horarios de Ecuador continental, con un máximo de 72 horas
+// desde el inicio del pago. Un envío retrasado nunca recupera turnos pasados.
+export function nextCheckout(start: Date, after: Date) {
+  const day = Math.floor(+after / (24 * HOUR)) * 24 * HOUR;
+  for (const hour of [14, 19, 24, 38]) {
+    const slot = day + hour * HOUR;
+    if (slot > +after && slot >= +start + HOUR && slot < +start + 72 * HOUR) return new Date(slot);
+  }
+  return null;
+}
+
+function guidanceMessage(lead: Reminder, catalog: Catalog, now: Date, pendingPlan?: string, profile?: RoutineProfile) {
   const available = catalog.plans.filter(p => p.available);
   const directGuide = lead.consentVersion === EMAIL_GUIDANCE;
   const registration = REGISTRATION_VERSIONS.includes(lead.consentVersion);
-  const pending = registration && lead.confirmedAt && lead.step > 2 && !lead.checkoutReminderAt
+  const pending = registration && lead.confirmedAt && lead.step > 2 && (!lead.checkoutReminderAt || lead.checkoutStartedAt)
     ? available.find(p => p.id === pendingPlan) : undefined;
   const plan = pending ?? available.find(p => p.id === lead.plan) ?? available.find(p => p.id === "monthly") ?? available[0];
   if (!plan) return null;
@@ -148,10 +160,14 @@ function guidanceMessage(lead: Reminder, catalog: Catalog, now: Date, pendingPla
     url.search = "";
     url.hash = "r=" + lead.routineReference;
     copy.subject = "Tu rutina de Lett’s by Scarlett Córdova";
-    copy.title = "Retoma tu sesión";
-    copy.paragraphs[0] = "Preparé tu sesión según tu objetivo, tu experiencia y dónde entrenas.";
-    copy.paragraphs[1] = "Abre el enlace para ver tus ejercicios, las series y el video. Está disponible durante 30 días desde que creaste la rutina.";
-    copy.cta = "Volver a mi rutina";
+    copy.title = "Tu rutina está lista";
+    copy.paragraphs[0] = profile
+      ? "Estos son tus tres ejercicios " + (profile.place === "gym" ? "para el gym" : "para entrenar en casa") + "."
+      : "Preparé tu sesión según tu objetivo, tu experiencia y dónde entrenas.";
+    copy.paragraphs[1] = profile ? routineRows(profile)
+      .map(({ exercise, sets }) => "<strong>" + exercise + "</strong> · " + sets).join("<br>") : "";
+    copy.paragraphs.splice(2, 0, "Abre tu rutina para ver los primeros 20 segundos de la clase. Tu enlace estará disponible durante 30 días.");
+    copy.cta = "Ver mi rutina";
   } else if (first && directGuide) {
     const routine = focus === "gluteos"
       ? "Glúteos en el gimnasio · Hip thrust con barra (4 × 8–10), sentadilla búlgara con mancuernas (3 × 8–10 por lado) y peso muerto rumano con barra (3 × 8–10)."
@@ -168,7 +184,21 @@ function guidanceMessage(lead: Reminder, catalog: Catalog, now: Date, pendingPla
   }
   if (register) {
     copy.cta = pending ? "Continuar mi registro" : "Registrarme";
-    if (pending) {
+    if (pending && lead.checkoutStartedAt) {
+      const index = [9, 14, 19].indexOf((now.getUTCHours() + 19) % 24);
+      const topics = [
+        ["¿Retomamos tu inscripción?", "Tu plan está listo para pagar", "¿Te quedó alguna duda? Puedes responderme aquí y te ayudo a terminar tu inscripción."],
+        ["Tu plan de Lett’s en PayPhone", "Revisa tu plan", "Revisa el importe y la duración de tu plan antes de continuar. Si ya pagaste, espera la confirmación de PayPhone."],
+        ["¿Seguimos entrenando juntas?", "Continúa con Scarlett", "Entra a Lett’s para retomar tu inscripción. Si necesitas ayuda para pagar, escríbeme respondiendo a este correo."],
+      ];
+      const [subject, title, intro] = topics[Math.max(index, 0)]!;
+      copy.subject = subject;
+      copy.title = title;
+      copy.paragraphs[0] = intro;
+      copy.paragraphs[1] = "Si ya pagaste, revisa la confirmación antes de volver a intentarlo.";
+      copy.cta = "Continuar mi pago";
+      if (catalog.presale.active) copy.paragraphs.push("Preventa hasta el " + date(deadline) + " a las 23:59 en Ecuador.");
+    } else if (pending) {
       copy.subject = "¿Pudiste completar tu registro en Scarlett Academy?";
       copy.title = "¿Te ayudo a terminar tu registro?";
       copy.paragraphs[0] = "Si te quedaste en el paso de PayPhone, revisa primero si recibiste la confirmación de pago. Si ya pagaste, responde a este correo y revisamos tu acceso.";
