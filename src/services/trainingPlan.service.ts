@@ -4,6 +4,7 @@ import { CoachingIntake, type ICoachingIntake } from "../models/CoachingIntake";
 import { TrainingPlan, type ITrainingPlan } from "../models/TrainingPlan";
 import { WorkoutLog } from "../models/WorkoutLog";
 import { User } from "../models/User";
+import { mobilityVideos, signedEmbed, trainingVideos } from "./coaching/stream";
 import { TEMPLATES } from "../config/trainingTemplates";
 import { WEEKS, buildDays, buildSchedule, chooseTemplate, isBig, parseDose, suggestNext, type LoggedSet, type PlanDay } from "../config/trainingAlgorithm";
 
@@ -18,8 +19,7 @@ function clientTitle(key: string, place: "gym" | "home", dayCount: number): stri
     estancada: "Bloques por zonas",
     mas_40_salud: "Fuerza de cuerpo completo",
   };
-  const perWeek = dayCount === 2 ? 3 : dayCount;
-  return `${base[key] ?? "Tu plan"} · ${perWeek} días por semana${place === "home" ? " en casa" : ""}`;
+  return `${base[key] ?? "Tu plan"} · ${dayCount} días por semana${place === "home" ? " en casa" : ""}`;
 }
 
 /** Arma la Fase 1 de un formulario pagado (una sola vez por formulario). */
@@ -30,21 +30,20 @@ export async function ensurePlanForIntake(intake: ICoachingIntake) {
   const choice = chooseTemplate(intake.answers, intake.basics.age, intake.archetype);
   const template = TEMPLATES[choice.key];
   const days = buildDays(template, choice.place, intake.answers.conditions);
+  const schedule = buildSchedule(days.map((d) => d.key), intake.answers.daysPerWeek);
   return TrainingPlan.create({
     user: intake.user,
     intake: intake._id,
     templateKey: choice.key,
     place: choice.place,
-    title: clientTitle(choice.key, choice.place, days.length),
+    title: clientTitle(choice.key, choice.place, schedule[0]!.length),
     summary: template.summary,
     why: template.why,
     extra: template.extra ?? null,
     reason: choice.reason,
     days,
-    schedule: buildSchedule(days.map((d) => d.key)),
-    // Sale automático del algoritmo. Las alertas siguen avisando a Scarlett (correo y admin)
-    // y los avisos por lesión van dentro de cada ejercicio.
-    status: "active",
+    schedule,
+    status: intake.alerts?.some(a => a === "injury" || a === "medical_authorization") ? "review" : "active",
   });
 }
 
@@ -67,6 +66,19 @@ function lastByName(logs: { entries: { name: string; sets: LoggedSet[] }[] }[]) 
   const last = new Map<string, LoggedSet[]>();
   for (const log of logs) for (const e of log.entries) if (!last.has(e.name) && e.sets.length) last.set(e.name, e.sets);
   return last;
+}
+
+export async function trainingVideo(userId: string, key: string) {
+  const user = await User.findById(userId).select("accessUntil").lean();
+  if (!user?.accessUntil || user.accessUntil <= new Date()) throw new CustomError("Tu acceso no está activo", 403);
+  const plan = await TrainingPlan.findOne({ user: userId }).sort({ createdAt: -1 }).select("status days").lean();
+  if (plan?.status !== "active") throw new CustomError("Tu plan aún no está disponible", 403);
+  const videos = trainingVideos();
+  const assigned = plan.days.some(day => day.exercises.some(ex => videos[ex.name] === key));
+  if (!assigned && !mobilityVideos().includes(key)) throw new CustomError("Video no disponible", 404);
+  const video = signedEmbed(key, user.accessUntil);
+  if (!video) throw new CustomError("Video no disponible", 404);
+  return video;
 }
 
 export async function getPlan(userId: string) {
@@ -101,6 +113,8 @@ export async function getPlan(userId: string) {
       schedule: plan.schedule,
     },
     weeks: WEEKS,
+    videos: plan.status === "active" ? trainingVideos() : {},
+    mobility: plan.status === "active" ? mobilityVideos() : [],
     completed: logs.map((l) => ({ week: l.week, session: l.session, dayKey: l.dayKey, completedAt: l.completedAt })),
     next,
     suggestions,
@@ -185,7 +199,7 @@ export async function adminGetPlan(intakeId: string) {
   const plan = intake.status === "paid" ? await ensurePlanForIntake(intake) : null;
   if (!plan) return { plan: null };
   const sessions = await WorkoutLog.countDocuments({ plan: plan._id });
-  return { plan: { title: plan.title, place: plan.place, coachNote: plan.coachNote, days: plan.days, schedule: plan.schedule, editedAt: plan.editedAt }, sessions };
+  return { plan: { status: plan.status, title: plan.title, place: plan.place, coachNote: plan.coachNote, days: plan.days, schedule: plan.schedule, editedAt: plan.editedAt }, sessions };
 }
 
 const clean = (v: unknown, max: number) => (typeof v === "string" && v.trim() ? v.trim().slice(0, max) : null);
