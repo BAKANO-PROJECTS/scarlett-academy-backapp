@@ -68,9 +68,9 @@ test("Meta solo admite vistas y selección públicas. Usa la tarifa del servidor
   t.mock.method(User, "exists", async () => null);
   t.mock.method(PresaleReminder, "exists", async () => true);
   const stop = t.mock.method(PresaleReminder, "updateOne", async () => ({ matchedCount: 1 }));
+  t.mock.method(RoutineLead, "exists", async () => null);
   reminderLead(req, email, "plans");
   await drain();
-  t.mock.method(RoutineLead, "exists", async () => null);
   const checkout = measureCheckout(req, "quarterly", 97, email);
   await drain();
   assert.equal(sent.at(-1).event_id, checkout);
