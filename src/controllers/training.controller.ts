@@ -12,6 +12,10 @@ const uid = (req: AuthRequest) => {
 export async function plan(req: AuthRequest, res: Response, next: NextFunction) {
   try { successResponse(res, await training.getPlan(uid(req)), "Training plan"); } catch (e) { next(e); }
 }
+export async function video(req: AuthRequest, res: Response, next: NextFunction) {
+  res.set("Cache-Control", "private, no-store");
+  try { successResponse(res, await training.trainingVideo(uid(req), String(req.params.key)), "Video"); } catch (e) { next(e); }
+}
 export async function session(req: AuthRequest, res: Response, next: NextFunction) {
   try { successResponse(res, await training.saveSession(uid(req), req.body), "Session saved"); } catch (e) { next(e); }
 }
