@@ -4,6 +4,7 @@ import { waitUntil } from "@vercel/functions";
 import type { Request } from "express";
 import { COACHING_PLANS, type CoachingPlanId } from "../config/coaching";
 import { PresaleReminder, reminderId } from "../models/PresaleReminder";
+import { RoutineLead } from "../models/RoutineLead";
 import { User } from "../models/User";
 import { listPlans } from "./coaching/pricing";
 import { sendEvents } from "./metaPixel.service";
@@ -12,6 +13,7 @@ const site = "https://scarlettcordova.com";
 const pages: Record<string, string> = {
   "/": "Planes de entrenamiento online",
   "/preventa": "Planes de entrenamiento online",
+  "/rutina": "Planes de entrenamiento online",
   "/inicio": "Scarlett Córdova — Home",
   "/asesorias": "Asesorías online",
   "/media-kit": "",
@@ -29,7 +31,7 @@ export function validSignal(body: unknown): body is Signal {
   if (Object.keys(body).some(k => !["id", "path", "action", "plan", "fbp", "fbc"].includes(k))) return false;
   if (typeof id !== "string" || !/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(id) ||
       typeof path !== "string" || !Object.hasOwn(pages, path)) return false;
-  if (action === "select") return ["/", "/preventa", "/asesorias"].includes(path) &&
+  if (action === "select") return ["/", "/preventa", "/asesorias", "/rutina"].includes(path) &&
     typeof plan === "string" && Object.hasOwn(COACHING_PLANS, plan);
   return plan === undefined && (action === "visit" || (action === "checkoutPage" && path === "/asesorias"));
 }
@@ -87,10 +89,29 @@ export function recordSignal(req: Request, signal: Signal) {
 }
 
 // Lead solo desde escrituras confirmadas. No se revela al navegador si el correo ya existía.
+export function routineLead(req: Request, email: string, newReminder: boolean) {
+  const base = context(req, "/rutina");
+  const visitId = req.body?.visitId;
+  const id = typeof visitId === "string" && /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(visitId)
+    ? visitId : randomUUID();
+  background(async () => {
+    if (await User.exists({ email })) return;
+    if (!newReminder && await PresaleReminder.exists({ _id: reminderId(email) })) return;
+    const previous = await RoutineLead.findOneAndUpdate(
+      { email, expiresAt: { $gt: new Date() } }, { $set: { measuredAt: new Date() } },
+      { sort: { expiresAt: 1, _id: 1 }, new: false },
+    ).lean();
+    if (!previous || previous.measuredAt) return;
+    await sendEvents([{ ...base, event_name: "Lead", event_id: "Lead_" + id,
+      custom_data: { content_name: "Rutina de entrenamiento" } }]);
+  });
+}
+
 export function reminderLead(req: Request, email: string, source: string) {
   const base = context(req, source === "checkout" ? "/asesorias" : "/");
   background(async () => {
     if (await User.exists({ email })) return;
+    if (await RoutineLead.exists({ email, measuredAt: { $ne: null } })) return;
     await sendEvents([{ ...base, event_name: "Lead", event_id: "Lead_" + randomUUID(),
       custom_data: { content_name: "Avisos de preventa" } }]);
   });
@@ -101,7 +122,8 @@ export function measureCheckout(req: Request, plan: CoachingPlanId, amount: numb
   const event_id = "InitiateCheckout_" + randomUUID();
   background(async () => {
     const events: object[] = [{ ...base, event_name: "InitiateCheckout", event_id, custom_data: product(plan, amount) }];
-    if (newUserEmail && !await PresaleReminder.exists({ _id: reminderId(newUserEmail) })) {
+    if (newUserEmail && !await PresaleReminder.exists({ _id: reminderId(newUserEmail) }) &&
+        !await RoutineLead.exists({ email: newUserEmail, measuredAt: { $ne: null } })) {
       events.push({ ...base, event_name: "Lead", event_id: "Lead_" + randomUUID(),
         custom_data: { content_name: "Registro en el pago" } });
     }

@@ -1,11 +1,14 @@
 import { Schema, model, Document, Types } from "mongoose";
 import { COACHING_PLANS, type CoachingPlanId } from "../config/coaching";
+import type { RoutineProfile } from "../config/routine";
+import { routineFields } from "./RoutineLead";
 
 /** El reto es un producto independiente de las asesorías renovables. */
 export type PaymentPlan = "reto" | CoachingPlanId;
 
 /** La compra directa recoge los datos de facturación antes del cuestionario privado. */
 export interface CoachingCheckout {
+  routine?: RoutineProfile;
   basics: { name: string; city: string; country: string };
   termsAcceptedAt: Date;
   termsVersion: string;
@@ -51,6 +54,7 @@ const paymentSchema = new Schema<IPayment>(
     user: { type: Schema.Types.ObjectId, ref: "User", required: true },
     coachingCheckout: {
       type: new Schema<CoachingCheckout>({
+        routine: { type: new Schema<RoutineProfile>(routineFields, { _id: false }), default: undefined },
         basics: {
           name: { type: String, required: true },
           city: { type: String, required: true },

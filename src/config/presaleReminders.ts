@@ -143,7 +143,16 @@ function guidanceMessage(lead: Reminder, catalog: Catalog, now: Date, pendingPla
       "<strong>Puedes cancelar la renovación cuando quieras.</strong> Entra en Mi cuenta → Pagos antes del próximo cobro. Conservas el acceso hasta el final del período que ya pagaste."],
     cta: registration ? "Ver mi rutina de ejemplo" : lead.plan || closing ? "Ver mi plan" : "Ver una rutina de ejemplo",
   };
-  if (first && directGuide) {
+  if (first && directGuide && lead.routineReference) {
+    url.pathname = "/rutina";
+    url.search = "";
+    url.hash = "r=" + lead.routineReference;
+    copy.subject = "Tu rutina de Lett’s by Scarlett Córdova";
+    copy.title = "Retoma tu sesión";
+    copy.paragraphs[0] = "Preparé tu sesión según tu objetivo, tu experiencia y dónde entrenas.";
+    copy.paragraphs[1] = "Abre el enlace para ver tus ejercicios, las series y el video. Está disponible durante 30 días desde que creaste la rutina.";
+    copy.cta = "Volver a mi rutina";
+  } else if (first && directGuide) {
     const routine = focus === "gluteos"
       ? "Glúteos en el gimnasio · Hip thrust con barra (4 × 8–10), sentadilla búlgara con mancuernas (3 × 8–10 por lado) y peso muerto rumano con barra (3 × 8–10)."
       : focus === "casa"

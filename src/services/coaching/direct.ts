@@ -13,6 +13,7 @@ import { ensurePlanForIntake } from "../trainingPlan.service";
 import { notifyPaidIntake } from "./access";
 import { parseAnswers, parseBasics } from "./intakeForm";
 import { listPlans, PLAN_IDS } from "./pricing";
+import { routineForCheckout } from "./routine";
 
 function field(value: unknown, label: string, max = 120) {
   if (typeof value !== "string" || !value.trim() || value.trim().length > max || /[\r\n]/.test(value)) {
@@ -67,6 +68,8 @@ export async function checkoutDirect(body: unknown, requestOrigin?: string, ip?:
   if (b.trial && existing?.trialUsedAt) throw new CustomError("Ya usaste tu prueba. Puedes pagar tu plan directamente.", 400);
 
   const [first, ...rest] = name.split(/\s+/);
+  const routine = b.routineReference === undefined ? undefined :
+    await routineForCheckout(b.routineReference, email, b.completedFirst);
   const { userId: _userId, ...box } = await prepareRetoPaymentBox(
     { name: first, lastName: rest.join(" ") || "-", email },
     origin,
@@ -79,6 +82,7 @@ export async function checkoutDirect(body: unknown, requestOrigin?: string, ip?:
       isPresale: plan.isPresale,
       reference: b.trial ? `Verificacion - prueba ${TRIAL_DAYS} dias Asesoria ${plan.name}` : `Asesoria ${plan.name} - Scarlett Cordova`,
       coachingCheckout: {
+        ...(routine ? { routine } : {}),
         basics: { name, city, country },
         termsAcceptedAt: now,
         termsVersion: TERMS_VERSION,
@@ -104,7 +108,8 @@ export async function pendingIntake(userId: string, email: string, accessUntil: 
   const payment = await latestDirectPayment(userId);
   if (!payment?.coachingCheckout || await CoachingIntake.exists({ _id: payment._id })) return null;
   return { name: payment.coachingCheckout.basics.name, city: payment.coachingCheckout.basics.city,
-    country: payment.coachingCheckout.basics.country, email };
+    country: payment.coachingCheckout.basics.country, email,
+    ...(payment.coachingCheckout.routine ? { routine: payment.coachingCheckout.routine } : {}) };
 }
 
 export async function completePaidIntake(userId: string, body: unknown) {
@@ -117,7 +122,7 @@ export async function completePaidIntake(userId: string, body: unknown) {
   if (await CoachingIntake.exists(key)) return result;
 
   const b = (body ?? {}) as Record<string, unknown>;
-  const { basics: contact, ...consent } = payment.coachingCheckout;
+  const { basics: contact, routine: _routine, ...consent } = payment.coachingCheckout;
   const basics = parseBasics({ ...(b.basics as object), ...contact, email: user.email });
   const answers = parseAnswers(b.answers);
   let intake;

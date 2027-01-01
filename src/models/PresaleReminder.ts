@@ -22,6 +22,7 @@ export interface Reminder {
   focus?: string;
   networkKey: string;
   token: string;
+  routineReference?: string;
   expiresAt: Date;
   nextAt: Date | null;
   step: number;
@@ -46,6 +47,7 @@ const schema = new Schema<Reminder>({
   focus: { type: String, enum: ["casa", "gym", "gluteos", "progreso", "seguimiento"] },
   networkKey: { type: String, required: true },
   token: { type: String, required: true, unique: true },
+  routineReference: String,
   expiresAt: { type: Date, required: true },
   nextAt: { type: Date, index: true },
   step: { type: Number, default: 1 },

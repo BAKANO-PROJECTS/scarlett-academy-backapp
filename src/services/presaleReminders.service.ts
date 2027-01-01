@@ -48,7 +48,7 @@ async function deliveryStatus(email: string, now: Date, pendingSince?: Date) {
   return { suppressed: false, pendingPlan: pending?.plan };
 }
 
-export async function requestReminders(input: unknown, address: string, now = new Date()) {
+export async function requestReminders(input: unknown, address: string, now = new Date(), routineReference?: string) {
   const lead = parseRequest(input);
   const secret = process.env.CRON_SECRET;
   if (!secret || !process.env.RESEND_API_KEY || !process.env.RESEND_FROM_EMAIL) throw new CustomError("Avisos no disponibles.", 503);
@@ -66,6 +66,7 @@ export async function requestReminders(input: unknown, address: string, now = ne
   if ((await deliveryStatus(lead.email, now)).suppressed) return;
   const _id = reminderId(lead.email);
   const data = { ...lead, consentAt: now, consentVersion: lead.consentVersion ?? version, networkKey,
+    ...(routineReference ? { routineReference } : {}),
     token: randomBytes(32).toString("hex"), expiresAt: new Date(guidance ? +now + 48 * HOUR : Math.min(cutoff, Date.parse(presale.deadline))),
     nextAt: now, step: direct ? 2 : 1, attempts: 0, sentAt: [], ...(direct ? { confirmedAt: now } : {}) };
   const result = await PresaleReminder.updateOne({ _id }, { $setOnInsert: data }, { upsert: true, runValidators: true });
@@ -78,6 +79,7 @@ export async function requestReminders(input: unknown, address: string, now = ne
       unsubscribedAt: null, purchasedAt: null, repliedAt: null,
       stopped: { $in: [null, "complete"] },
     }, { $set: { consentVersion: data.consentVersion, consentAt: now, expiresAt: data.expiresAt,
+      ...(routineReference ? { routineReference } : {}),
       focus: lead.focus, nextAt: now, step: data.step, attempts: 0, stopped: null,
       ...(direct ? { confirmedAt: now } : {}) } });
     if (previous.modifiedCount) return { ...lead, withdrawalToken: undefined };
@@ -158,7 +160,7 @@ export async function prioritizePendingCheckouts(now = new Date()) {
 async function deliver(lead: Reminder, catalog: Awaited<ReturnType<typeof listPlans>>, now: Date) {
   const match = { ...eligible, _id: lead._id, step: lead.step, nextAt: lead.nextAt, consentVersion: lead.consentVersion };
   const stop = (stopped: Reminder["stopped"]) =>
-    PresaleReminder.updateOne(match, { $set: { nextAt: null, stopped } });
+    PresaleReminder.updateOne(match, { $set: { nextAt: null, stopped }, $unset: { routineReference: 1 } });
   const guidance = GUIDE_VERSIONS.includes(lead.consentVersion);
   const end = guidance ? Date.parse(catalog.presale.deadline) : Math.min(+lead.expiresAt, Date.parse(catalog.presale.deadline));
   if (!guidance && (!catalog.presale.active || +now > end || lead.step > 5 || lead.sentAt.length >= 5)) {
@@ -191,19 +193,21 @@ async function deliver(lead: Reminder, catalog: Awaited<ReturnType<typeof listPl
   await PresaleReminder.updateOne(match, {
     $set: { ...changes, ...("checkoutReminderAt" in message ? { checkoutReminderAt: message.checkoutReminderAt, plan: message.plan } : {}) },
     $push: { sentAt: now },
+    ...(lead.routineReference ? { $unset: { routineReference: 1 } } : {}),
   });
   return "sent";
 }
 
 // Reclamo atómico con vencimiento. Si la función se corta tras entregar a Resend,
 // la misma clave de idempotencia protege el reintento de ese paso.
-export async function dispatchReminders(clock = () => new Date()) {
+export async function dispatchReminders(clock = () => new Date(), onlyId?: string) {
   const counts = { sent: 0, skipped: 0, failed: 0 };
   let catalog: Awaited<ReturnType<typeof listPlans>> | undefined;
-  for (let i = 0; i < 60; i++) {
+  for (let i = 0; i < (onlyId ? 1 : 60); i++) {
     const now = clock();
     const lead = await PresaleReminder.findOneAndUpdate(
       { ...eligible, nextAt: { $type: "date", $lte: now },
+        ...(onlyId ? { _id: onlyId } : {}),
         $or: [{ consentVersion: version, expiresAt: { $gte: now } },
           { consentVersion: { $in: GUIDE_VERSIONS }, confirmedAt: { $ne: null } },
           { consentVersion: GUIDANCE, confirmedAt: null, expiresAt: { $gte: now } }] },
