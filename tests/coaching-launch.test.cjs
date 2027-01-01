@@ -155,5 +155,6 @@ test("saved intake checks the amount again when the price changes", async t => {
   t.mock.timers.enable({ apis: ["Date"], now: +closing });
   t.mock.method(Setting, "findOne", () => ({ lean: async () => null }));
   t.mock.method(CoachingIntake, "findById", async () => ({ status: "submitted" }));
-  await assert.rejects(checkout("a".repeat(24), "semester", true, origin, null, true, undefined, false, 177), { status: 409 });
+  await assert.rejects(checkout("a".repeat(24), "semester", true, origin, null, true, undefined, false, 177), { status: 400 });
+  await assert.rejects(checkout("a".repeat(24), "annual", true, origin, null, true, undefined, false, 297), { status: 409 });
 });
