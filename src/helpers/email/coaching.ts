@@ -208,7 +208,12 @@ export async function sendCoachingFollowUpEmail(input: {
         </tr></table>
       </td></tr>
     </table>
-    <p style="margin:16px 0 0;font:14px/1.6 Arial,sans-serif;color:#4D3B33;">${input.replyTo ? "Pediste información de Scarlett Academy en scarlettcordova.com. Si respondes a este mensaje, pausamos los avisos automáticos." : "Recibes este correo porque llenaste el formulario de asesorías en scarlettcordova.com."}<br><a href="${escapeHtml(input.unsubscribeUrl)}" style="color:#4D3B33;">No quiero recibir más correos</a></p>
+    <p style="margin:16px 0 12px;font:14px/1.6 Arial,sans-serif;color:#4D3B33;">${input.replyTo ? "Pediste información de Scarlett Academy en scarlettcordova.com. Si respondes a este mensaje, pausamos los avisos automáticos." : "Recibes este correo porque llenaste el formulario de asesorías en scarlettcordova.com."}</p>
+    <table role="presentation" cellpadding="0" cellspacing="0" border="0">
+      <tr><td align="center" bgcolor="#FFFFFF" style="border:1px solid #5E0B15;border-radius:24px;">
+        <a href="${escapeHtml(input.unsubscribeUrl)}" style="display:block;padding:14px 22px;font:700 15px/20px Arial,sans-serif;color:#5E0B15;text-decoration:none;">Desactivar correos de seguimiento</a>
+      </td></tr>
+    </table>
   </td></tr></table>
 </body></html>`,
   }, input.idempotencyKey ? { idempotencyKey: input.idempotencyKey } : undefined);

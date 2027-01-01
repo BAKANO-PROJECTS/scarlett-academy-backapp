@@ -103,11 +103,23 @@ export async function stopOnReply(address: string, now = new Date()) {
   ]);
 }
 
+// Ambas vías validan su enlace antes de aplicar la baja al correo completo.
+// Los reintentos conservan la fecha original y completan cualquier escritura pendiente.
+export async function unsubscribeEmail(email: string, now = new Date()) {
+  await Promise.all([
+    PresaleReminder.updateMany({ email, unsubscribedAt: null },
+      { $set: { unsubscribedAt: now, nextAt: null, stopped: "unsubscribe" } }),
+    CoachingIntake.updateMany({ "basics.email": email, status: { $ne: "paid" }, "followUp.unsubscribedAt": null },
+      { $set: { "followUp.unsubscribedAt": now } }),
+  ]);
+}
+
 export async function unsubscribeReminder(token: unknown, now = new Date()) {
   if (typeof token !== "string" || !/^[a-f0-9]{64}$/.test(token)) return false;
-  const result = await PresaleReminder.updateOne({ token, unsubscribedAt: null },
-    { $set: { unsubscribedAt: now, nextAt: null, stopped: "unsubscribe" } });
-  return !!result.matchedCount || !!await PresaleReminder.exists({ token });
+  const lead = await PresaleReminder.findOne({ token }, "email unsubscribedAt").lean();
+  if (!lead) return false;
+  await unsubscribeEmail(lead.email, lead.unsubscribedAt ?? now);
+  return true;
 }
 
 export async function notePurchase(email: string, now = new Date()) {

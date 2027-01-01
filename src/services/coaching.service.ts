@@ -20,6 +20,7 @@ import { TRIAL_DAYS, TRIAL_VERIFY_AMOUNT } from "../config/trial";
 import { plansForIntakes } from "./trainingPlan.service";
 import { PLAN_IDS, listPlans } from "./coaching/pricing";
 import { parseAnswers, parseBasics } from "./coaching/intakeForm";
+import { unsubscribeEmail } from "./presaleReminders.service";
 
 // Precios, validación del formulario y acceso tras el pago viven en ./coaching/*;
 // se re-exportan aquí para que los imports existentes sigan funcionando.
@@ -83,10 +84,7 @@ export async function resume(intakeId: string, token: unknown) {
 export async function unsubscribe(intakeId: string, token: unknown) {
   if (!Types.ObjectId.isValid(intakeId)) throw new CustomError("Enlace no válido", 404);
   const intake = checkToken(await CoachingIntake.findById(intakeId), token);
-  if (!intake.followUp.unsubscribedAt) {
-    intake.followUp.unsubscribedAt = new Date();
-    await intake.save();
-  }
+  await unsubscribeEmail(intake.basics.email, intake.followUp.unsubscribedAt ?? new Date());
 }
 
 export async function checkout(intakeId: string, planInput: unknown, acceptedTerms: unknown, origin?: string, couponInput?: unknown, acceptedRecurring?: unknown, ip?: string, trial = false, expectedPrice?: unknown) {
