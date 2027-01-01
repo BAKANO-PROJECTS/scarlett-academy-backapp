@@ -65,6 +65,7 @@ test("los videos de entrenamiento requieren acceso vigente y una rutina asignada
   const { routinePreview } = require("../dist/services/coaching/stream");
   const clip = routinePreview("hip-thrust-barra");
   assert.ok(clip.duration > 20);
+  assert.match(clip.url, /autoplay=false&muted=false/);
   assert.ok(!clip.url.includes(guid));
   assert.equal(routinePreview("bienvenida-casa"), null);
   const video = await trainingVideo("demo", "hip-thrust-barra");
