@@ -124,7 +124,7 @@ export async function runRenewals(now: Date = new Date()) {
     if (!user) continue;
     try {
       await sendRenewalReminderEmail({
-        to: user.email, name: user.name, plan: COACHING_PLANS[sub.plan].name, amountCents: sub.amountCents,
+        to: user.email, name: user.name, plan: COACHING_PLANS[sub.plan].brand, amountCents: sub.amountCents,
         chargeAt: sub.nextChargeAt, card: cardLabel(sub), manageUrl: appUrl("/app/pagos"),
       });
       sub.reminderSentFor = sub.nextChargeAt;

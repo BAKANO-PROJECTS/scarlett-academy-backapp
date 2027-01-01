@@ -6,11 +6,11 @@
 
 export type CoachingPlanId = "monthly" | "quarterly" | "semester" | "annual";
 
-export const COACHING_PLANS: Record<CoachingPlanId, { name: string; months: number; defaultPrice: number }> = {
-  monthly: { name: "Mensual", months: 1, defaultPrice: 37 },
-  quarterly: { name: "Trimestral", months: 3, defaultPrice: 111 },
-  semester: { name: "Semestral", months: 6, defaultPrice: 246 },
-  annual: { name: "Anual VIP", months: 12, defaultPrice: 397 },
+export const COACHING_PLANS: Record<CoachingPlanId, { name: string; brand: string; months: number; defaultPrice: number }> = {
+  monthly: { name: "Mensual", brand: "Corona", months: 1, defaultPrice: 37 },
+  quarterly: { name: "Trimestral", brand: "Reina", months: 3, defaultPrice: 111 },
+  semester: { name: "Semestral", brand: "Regia", months: 6, defaultPrice: 246 },
+  annual: { name: "Anual VIP", brand: "Reina VIP", months: 12, defaultPrice: 397 },
 };
 
 /** El acceso se activa tras el pago. Los meses de preventa se cuentan desde el lanzamiento. */

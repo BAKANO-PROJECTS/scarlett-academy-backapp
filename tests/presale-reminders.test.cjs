@@ -249,7 +249,7 @@ test("la casilla de autorización activa la guía sin confirmación adicional", 
   assert.equal(nextGuidance(lead, first, end).at, +first + 48 * HOUR);
   const guide = { ...lead, consentVersion: "guia-pesas-v5", focus: "gluteos", _id: reminderId(lead.email) };
   const email = reminderMessage(guide, await listPlans(first), first, end);
-  assert.match(email.copy.paragraphs.join(" "), /Hip thrust.*\$37.*\$97.*\$297/);
+  assert.match(email.copy.paragraphs.join(" "), /Hip thrust.*Corona.*\$37.*Reina.*\$97.*Reina VIP.*\$297/);
   assert.match(email.copy.subject, /rutina de ejemplo y los precios/);
   assert.equal(nextGuidance(guide, first, end).at, +first + 24 * HOUR);
 });

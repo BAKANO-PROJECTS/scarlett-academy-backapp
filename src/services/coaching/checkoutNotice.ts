@@ -20,7 +20,7 @@ export async function deliverCheckoutNotice(clientTransactionId: string) {
   const visit = await ConversionVisit.findOne({ attempts: key }, "channel creative").maxTimeMS(2000).lean().catch(() => null);
   const origin = campaignOrigin(visit) ?? campaignOrigin(payment.coachingCheckout?.origin);
   const source = origin ? origin.channel + " · " + origin.creative : "Sin atribución";
-  const plan = COACHING_PLANS[payment.plan].name;
+  const plan = COACHING_PLANS[payment.plan].brand;
   const amount = "$" + payment.amount.toFixed(2) + " USD";
   const { error } = await getResend().emails.send({
     from: getSender(),
