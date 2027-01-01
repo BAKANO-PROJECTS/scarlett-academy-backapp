@@ -1,11 +1,12 @@
-import { createHash, createHmac, randomBytes } from "node:crypto";
+import { createHmac, randomBytes } from "node:crypto";
 import { waitUntil } from "@vercel/functions";
 import { EMAIL_GUIDANCE, HOUR } from "../../config/presaleReminders";
 import { routineOptions, routineRows, type RoutineProfile } from "../../config/routine";
 import { CustomError } from "../../errors/customError.error";
 import { reminderId } from "../../models/PresaleReminder";
-import { RoutineLead } from "../../models/RoutineLead";
-import { dispatchReminders, parseRequest, requestReminders } from "../presaleReminders.service";
+import { getResend } from "../../helpers/email/client";
+import { RoutineLead, routineKey } from "../../models/RoutineLead";
+import { dispatchReminders, parseRequest, requestReminders, sendRequestedRoutine } from "../presaleReminders.service";
 
 function option<T extends string>(options: readonly T[], raw: unknown): T {
   const value = options.find(item => item === raw);
@@ -21,7 +22,7 @@ function key(reference: unknown) {
   if (typeof reference !== "string" || !/^[a-f0-9]{64}$/.test(reference)) {
     throw new CustomError("Abre de nuevo tu rutina.", 400);
   }
-  return createHash("sha256").update(reference).digest("hex");
+  return routineKey(reference);
 }
 
 export async function createRoutine(input: unknown, address: string) {
@@ -47,8 +48,9 @@ export async function createRoutine(input: unknown, address: string) {
   const reference = randomBytes(32).toString("hex");
   let marketing = body.marketing === true;
   let newReminder = false;
-  await RoutineLead.create({
-    _id: key(reference), ...profile, name, email, marketing, networkKey, expiresAt: new Date(+now + 30 * 24 * HOUR),
+  const lead = await RoutineLead.create({
+    _id: key(reference), ...profile, name, email, marketing, networkKey,
+    mailState: marketing ? "queued" : "unavailable", expiresAt: new Date(+now + 30 * 24 * HOUR),
   });
   if (marketing) {
     try {
@@ -61,13 +63,42 @@ export async function createRoutine(input: unknown, address: string) {
         waitUntil(dispatchReminders(() => new Date(), reminderId(email)).catch(() => {
           console.warn("[Rutina] Envío pendiente de reintento");
         }));
+      } else {
+        marketing = await sendRequestedRoutine(email, reference, profile, now);
       }
     } catch {
       // El acceso a la sesión es independiente del correo.
       marketing = false;
     }
   }
-  return { email, newReminder, data: { ...profile, reference, marketing, rows: routineRows(profile) } };
+  if (!marketing && lead.mailState === "queued") {
+    await RoutineLead.updateOne({ _id: lead._id }, { $set: { mailState: "unavailable" } });
+  }
+  return { email, newReminder, data: { ...profile, reference, marketing, rows: routineRows(profile),
+    mailState: marketing ? "queued" : "unavailable" } };
+}
+
+// El estado se consulta con la referencia privada de la sesión. Nunca se
+// devuelve la dirección ni el identificador interno de Resend al navegador.
+export async function routineMail(reference: unknown) {
+  const lead = await RoutineLead.findOne({ _id: key(reference), expiresAt: { $gt: new Date() } })
+    .select("mailState mailId expiresAt").lean();
+  if (!lead) throw new CustomError("Tu rutina ya no está disponible.", 404);
+  const state = lead.mailState ?? "unavailable";
+  if (state !== "sent" || !lead.mailId || +lead.expiresAt - Date.now() < 30 * 24 * HOUR - 10 * 60_000) return { state };
+  try {
+    const { data } = await getResend().emails.get(lead.mailId);
+    const event = data?.last_event;
+    const outcome = event && ["delivered", "opened", "clicked"].includes(event) ? "delivered"
+      : event && ["failed", "suppressed", "bounced", "canceled"].includes(event) ? "failed" : "sent";
+    if (outcome !== "sent") {
+      await RoutineLead.updateOne({ _id: lead._id, mailState: "sent" }, { $set: { mailState: outcome } });
+    }
+    return { state: outcome };
+  } catch {
+    // Una clave de solo envío no permite consultar la entrega.
+    return { state };
+  }
 }
 
 export async function loadRoutine(reference: unknown, completedFirst = false, email?: string) {
