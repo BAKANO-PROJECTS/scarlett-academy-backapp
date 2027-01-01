@@ -26,7 +26,7 @@ export const DEFAULT_PRESALE = {
 };
 
 /** Versión de los términos de /terminos que acepta la clienta al pagar. */
-export const TERMS_VERSION = "2026-12-26";
+export const TERMS_VERSION = "2027-01-01";
 
 export const OPTIONS = {
   goal: ["fat_loss", "muscle", "both", "strength"],
