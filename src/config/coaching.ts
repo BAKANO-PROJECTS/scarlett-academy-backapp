@@ -47,6 +47,7 @@ export interface CoachingAnswers {
   experience: Opt<"experience">;
   place: Opt<"place">;
   days: Opt<"days">;
+  daysPerWeek?: 2 | 3;
   conditions: Opt<"conditions">[];
   otherCondition?: string;
   injuryDescription?: string;
