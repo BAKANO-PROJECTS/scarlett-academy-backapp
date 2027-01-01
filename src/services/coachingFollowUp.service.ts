@@ -1,3 +1,4 @@
+import { COACHING_PLANS } from "../config/coaching";
 import { PresaleReminder } from "../models/PresaleReminder";
 import { REPLY_TO } from "../config/presaleReminders";
 import crypto from "crypto";
@@ -59,7 +60,8 @@ export async function runDailyFollowUp(apiBaseUrl: string, now = new Date()) {
     CoachingIntake.distinct("basics.email", { "basics.email": emails, "followUp.unsubscribedAt": { $ne: null } }),
   ]);
   for (const email of [...active, ...reminders, ...unsubscribed]) skipEmails.add(email);
-  const { presale, plans } = await listPlans(now);
+  const { presale, plans: catalog } = await listPlans(now);
+  const plans = catalog.map(plan => ({ ...plan, name: COACHING_PLANS[plan.id].brand }));
   const offers = plans.filter(p => p.available && p.isPresale);
   const presaleOnly = presale.onlyPresale
     ? { offers, until: dateLabel(new Date(presale.deadline)) }

@@ -1,4 +1,4 @@
-import { COACHING_LAUNCH } from "./coaching";
+import { COACHING_LAUNCH, COACHING_PLANS } from "./coaching";
 import { routineRows, type RoutineProfile } from "./routine";
 import type { Reminder } from "../models/PresaleReminder";
 import type { listPlans } from "../services/coaching/pricing";
@@ -46,8 +46,8 @@ export function reminderMessage(lead: Reminder, catalog: Catalog, now: Date, end
     ...(time ? { hour: "2-digit", minute: "2-digit", hourCycle: "h23" as const } : {}),
   });
   const prices = offers.map(p => p.bonusDays
-    ? p.name + " · 1 mes por <strong>$" + p.price + "</strong> y una semana extra de regalo en el primer período."
-    : p.name + " · " + p.months + " meses por <strong>$" + p.price +
+    ? COACHING_PLANS[p.id].brand + " · 1 mes por <strong>$" + p.price + "</strong> y una semana extra de regalo en el primer período."
+    : COACHING_PLANS[p.id].brand + " · " + p.months + " meses por <strong>$" + p.price +
     "</strong> (precio normal $" + p.regularPrice + ")").join("<br>");
   const starts = +now < Date.parse(COACHING_LAUNCH)
     ? "Si compras ahora, los meses de tu nuevo plan cuentan desde el " + date(Date.parse(COACHING_LAUNCH)) + "."
@@ -85,7 +85,7 @@ const topics = [
   ["Tu equipo", "Mancuernas en casa o pesas y máquinas en el gimnasio. Elige el lugar donde puedes entrenar con regularidad y cuéntame cuántos días tienes."],
   ["Tu primera semana", "Empieza con ejercicios que puedas controlar. La academia te muestra las series y los descansos, y te ayuda a elegir tu primera carga."],
   ["Qué anotar en cada serie", "Guarda el peso, las repeticiones y cuántas más podías hacer. Así puedes comparar dos sesiones del mismo ejercicio."],
-  ["Cómo elegir un plan", "Con Bella accedes a contenido nuevo mes a mes. Reina incluye ajustes mensuales de tu rutina. Con Reina VIP tienes videollamadas grupales e individuales conmigo."],
+  ["Cómo elegir un plan", "Con Corona tienes entrenamiento personalizado y guía nutricional. Reina incluye también mi comunidad privada en Telegram. Con Reina VIP nos vemos en una videollamada grupal cada mes y en una individual cada 2 meses."],
   ["Un día de glúteos", "Mira cómo cambia el hip thrust según tu equipo. En casa puedes usar una mancuerna y un sofá firme. En el gimnasio puedes usar una barra o una máquina."],
   ["Tu rutina de espalda", "En casa puedes hacer remo con mancuernas. En el gimnasio tienes la opción de entrenar con poleas. La rutina se adapta a tu lugar de entrenamiento."],
   ["Por qué registramos los descansos", "Entre series, la academia marca el tiempo de descanso. Puedes concentrarte en tu siguiente ejercicio y ver qué falta para terminar la sesión."],
@@ -138,7 +138,7 @@ function guidanceMessage(lead: Reminder, catalog: Catalog, now: Date, pendingPla
   const date = (ms: number) => new Date(ms).toLocaleString("es-EC", {
     timeZone: "America/Guayaquil", day: "numeric", month: "long",
   });
-  const offer = plan.name + " · $" + plan.price + " USD por " + (plan.months === 1 ? "1 mes" : plan.months + " meses") +
+  const offer = COACHING_PLANS[plan.id].brand + " · $" + plan.price + " USD por " + (plan.months === 1 ? "1 mes" : plan.months + " meses") +
     (plan.bonusDays ? " y una semana extra en el primer período." : ".");
   const copy = confirm ? {
     title: "Confirma tu guía de pesas", subject: "Confirma los correos de Scarlett Academy",
@@ -176,9 +176,9 @@ function guidanceMessage(lead: Reminder, catalog: Catalog, now: Date, pendingPla
         : "En el gimnasio · Prensa de piernas (3 × 10–12), hip thrust en máquina o con barra (3 × 10–12) y jalón al pecho (3 × 10–12).";
     copy.subject = "Tu rutina de ejemplo y los precios de Scarlett Academy";
     copy.title = "Entrena conmigo";
-    copy.paragraphs[0] = "Te comparto tres ejercicios para que veas cómo entrenamos. En Lett’S tu rutina se adapta a tu experiencia, horarios y equipo. Entrena a tu ritmo con videos pregrabados. No hay clases en vivo. También recibes una guía nutricional y acceso a nuestra comunidad privada de mujeres.";
+    copy.paragraphs[0] = "Te comparto tres ejercicios para que veas cómo entrenamos. En Lett’S tu rutina se adapta a tu experiencia, horarios y equipo. Entrena a tu ritmo con videos pregrabados. No hay clases en vivo. También recibes una guía nutricional. Con Reina y Reina VIP tienes acceso a nuestra comunidad privada en Telegram.";
     copy.paragraphs[1] = routine;
-    copy.paragraphs[2] = available.map(p => "<strong>" + p.name + " · $" + p.price + " USD</strong> por " +
+    copy.paragraphs[2] = available.map(p => "<strong>" + COACHING_PLANS[p.id].brand + " · $" + p.price + " USD</strong> por " +
       (p.months === 1 ? "1 mes" : p.months + " meses") + (p.bonusDays ? " + 7 días de regalo" : "")).join("<br>");
     if (catalog.presale.active) copy.paragraphs.push("Precios de preventa hasta el " + date(deadline) + " a las 23:59 en Ecuador.");
   }
