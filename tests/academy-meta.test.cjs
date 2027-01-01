@@ -8,6 +8,7 @@ const { createApp } = require("../dist/app");
 const { Setting } = require("../dist/models/Setting");
 const { User } = require("../dist/models/User");
 const { PresaleReminder } = require("../dist/models/PresaleReminder");
+const { RoutineLead } = require("../dist/models/RoutineLead");
 const { reminderLead, measureCheckout, purchaseContext } = require("../dist/services/academyMeta.service");
 const { trackCoachingAccess } = require("../dist/services/coaching/access");
 const { confirmDirect } = require("../dist/services/coaching/confirmation");
@@ -69,6 +70,7 @@ test("Meta solo admite vistas y selección públicas. Usa la tarifa del servidor
   const stop = t.mock.method(PresaleReminder, "updateOne", async () => ({ matchedCount: 1 }));
   reminderLead(req, email, "plans");
   await drain();
+  t.mock.method(RoutineLead, "exists", async () => null);
   const checkout = measureCheckout(req, "quarterly", 97, email);
   await drain();
   assert.equal(sent.at(-1).event_id, checkout);
