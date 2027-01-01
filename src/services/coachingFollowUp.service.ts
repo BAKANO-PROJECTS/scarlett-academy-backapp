@@ -93,6 +93,11 @@ export async function runDailyFollowUp(apiBaseUrl: string, now = new Date()) {
     const unsubscribeUrl = `${apiBaseUrl}/coaching/intakes/${id}/baja?t=${token}`;
 
     try {
+      // La baja puede llegar después de seleccionar los formularios del día.
+      if (!await CoachingIntake.exists({ _id: id, status: { $ne: "paid" }, "followUp.unsubscribedAt": null })) {
+        result.skipped++;
+        continue;
+      }
       await sendCoachingFollowUpEmail({ to: email, copy, ctaUrl, unsubscribeUrl, day,
         replyTo: process.env.GUIDANCE_REPLY_SECRET ? REPLY_TO : undefined });
       intake.followUp.lastDay = day;

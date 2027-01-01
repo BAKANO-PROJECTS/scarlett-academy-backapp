@@ -89,14 +89,15 @@ export async function resume(req: Request, res: Response, next: NextFunction) {
 
 /** GET (link del correo) o POST (baja con un clic de Gmail/Yahoo). */
 export async function unsubscribe(req: Request, res: Response) {
+  res.set({ "Cache-Control": "no-store", "Referrer-Policy": "no-referrer", "X-Robots-Tag": "noindex" });
+  if (req.method === "HEAD") return void res.sendStatus(200);
   try {
     await coachingService.unsubscribe(String(req.params.id), req.query.t);
     if (req.method === "POST") return void res.status(200).end();
-    res.status(200).type("html").send(`<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Listo</title></head>
-<body style="margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#12110f;color:#fffaf4;font-family:Arial,sans-serif;padding:24px;box-sizing:border-box;">
-<div style="max-width:420px;text-align:center;"><h1 style="font-weight:900;text-transform:uppercase;">Listo</h1><p style="line-height:1.6;">No te enviaremos más correos sobre tu formulario. Si algún día quieres empezar, te esperamos en <a style="color:#D7FF45;" href="https://scarlettcordova.com/asesorias">scarlettcordova.com/asesorias</a>.</p></div></body></html>`);
-  } catch {
-    res.status(404).type("html").send("<p>Enlace no válido.</p>");
+    res.type("text/plain").send("Desactivaste los correos de seguimiento de Lett’s. Tu cuenta y tus compras siguen igual.");
+  } catch (error) {
+    if (error instanceof CustomError && error.status === 404) return void res.status(404).send("Enlace no válido.");
+    res.sendStatus(503);
   }
 }
 

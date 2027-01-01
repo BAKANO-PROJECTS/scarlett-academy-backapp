@@ -66,6 +66,50 @@ test("cinco hitos como máximo, con 12 h entre envíos hasta el último minuto d
   assert.match(reminderMessage({ step: 5 }, catalog, opening, end).copy.paragraphs.join(" "), /se aprueba el pago/);
 });
 
+test("la baja desde cualquiera de los dos correos detiene ambos seguimientos y conserva la fecha", async t => {
+  const { unsubscribeReminder } = require("../dist/services/presaleReminders.service");
+  const { unsubscribe } = require("../dist/services/coaching.service");
+  const { sendCoachingFollowUpEmail } = require("../dist/helpers/email/coaching");
+  const email = "lead@example.invalid";
+  const token = randomBytes(32).toString("hex");
+  const intakeToken = randomBytes(16).toString("hex");
+  const id = randomBytes(12).toString("hex");
+  const url = "https://scarlettcordova.com/api/coaching/reminders/baja?t=" + token;
+  let mail;
+  t.mock.method(client, "getResend", () => ({ emails: { send: async input => {
+    mail = input;
+    return { error: null };
+  } } }));
+  await sendCoachingFollowUpEmail({ to: email, day: 1, unsubscribeUrl: url, ctaUrl: "https://scarlettcordova.com",
+    copy: { subject: "Guía", title: "Guía", paragraphs: [], cta: "Ver mi plan" } });
+  assert.ok(mail.html.includes('href="' + url + '"'));
+  assert.match(mail.html, />Desactivar correos de seguimiento<\/a>/);
+  assert.equal(mail.headers["List-Unsubscribe"], "<" + url + ">");
+  const writes = [];
+  t.mock.method(PresaleReminder, "findOne", query => ({ lean: async () =>
+    query.token === token ? { email, unsubscribedAt: first } : null }));
+  t.mock.method(CoachingIntake, "findById", async () => ({
+    basics: { email }, followUp: { token: intakeToken, unsubscribedAt: first },
+  }));
+  t.mock.method(PresaleReminder, "updateMany", async (filter, change) => {
+    assert.deepEqual(filter, { email, unsubscribedAt: null });
+    assert.deepEqual(change.$set, { unsubscribedAt: first, nextAt: null, stopped: "unsubscribe" });
+    writes.push("preventa");
+  });
+  t.mock.method(CoachingIntake, "updateMany", async (filter, change) => {
+    assert.equal(filter["basics.email"], email);
+    assert.equal(filter["followUp.unsubscribedAt"], null);
+    assert.equal(change.$set["followUp.unsubscribedAt"], first);
+    writes.push("asesoría");
+  });
+  assert.equal(await unsubscribeReminder("0".repeat(64)), false);
+  await assert.rejects(unsubscribe(id, "incorrecto"), { status: 404 });
+  assert.deepEqual(writes, []);
+  assert.equal(await unsubscribeReminder(token), true);
+  await unsubscribe(id, intakeToken);
+  assert.deepEqual(writes, ["preventa", "asesoría", "preventa", "asesoría"]);
+});
+
 test("captura y envíos con Mongo aislado y proveedor simulado", {
   skip: !process.env.MONGOD_BINARY, timeout: 30000,
 }, async t => {

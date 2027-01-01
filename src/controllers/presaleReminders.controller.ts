@@ -31,7 +31,7 @@ export async function unsubscribe(req: Request, res: Response) {
   try {
     const valid = await unsubscribeReminder(req.query.t ?? req.body?.token);
     res.status(valid ? 200 : 404).type("text/plain").send(valid
-      ? "Ya no recibirás avisos de Scarlett Academy. Tu cuenta y tus compras siguen igual."
+      ? "Desactivaste los correos de seguimiento de Lett’s. Tu cuenta y tus compras siguen igual."
       : "Enlace no válido.");
   } catch { res.sendStatus(503); }
 }
