@@ -4,6 +4,7 @@ import { routineRows } from "../config/routine";
 import { CustomError } from "../errors/customError.error";
 import { routineLead } from "../services/academyMeta.service";
 import { createRoutine, loadRoutine } from "../services/coaching/routine";
+import { routinePreview } from "../services/coaching/stream";
 import { canMeasure } from "./conversion.controller";
 
 function endpoint(handler: (req: Request) => Promise<object>) {
@@ -32,6 +33,14 @@ export const create = endpoint(async req => {
 export const resume = endpoint(async req => {
   const profile = await loadRoutine(req.body?.reference);
   return { ...profile, rows: routineRows(profile) };
+});
+
+export const video = endpoint(async req => {
+  const profile = await loadRoutine(req.body?.reference);
+  const first = routineRows(profile)[0];
+  const embed = first?.clip && routinePreview(first.clip);
+  if (!embed) throw new CustomError("Video no disponible.", 404);
+  return embed;
 });
 
 export const progress = endpoint(async req => {
