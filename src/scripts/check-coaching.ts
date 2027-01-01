@@ -13,10 +13,10 @@ assert.deepEqual(computeAlerts(a({ conditions: ["pregnancy_postpartum", "knee"],
 assert.deepEqual(computeAlerts(a({ conditions: ["menopause"] })), ["hormonal"]);
 
 assert.equal(suggestPlan(base), "monthly");
-assert.equal(suggestPlan(a({ goal: "muscle" })), "semester");
+assert.equal(suggestPlan(a({ goal: "muscle" })), "annual");
 assert.equal(suggestPlan(a({ blocker: "plateau" })), "annual");
 assert.equal(suggestPlan(a({ experience: "cardio_only", goal: "strength" })), "annual");
-assert.equal(suggestPlan(a({ food: "diet_cycles" })), "semester");
+assert.equal(suggestPlan(a({ food: "diet_cycles" })), "quarterly");
 
 assert.equal(computeArchetype(a({ place: "home_none", days: "2-3", blocker: "time" }), 32), "mama_sin_tiempo");
 assert.equal(computeArchetype(a({ goal: "muscle", bodyResponse: "hard_gainer" }), 24), "flaca_pierna");
@@ -50,11 +50,10 @@ console.log("follow-up rules OK");
 for (let d = 7; d <= 15; d++) {
   const c = followUpCopy(d, { firstName: "Nicole", answers: base, planName: "Mensual", coupon: null, hasPresale: true, presaleOnly: { offers: [
     { name: "Trimestral", price: 97, regularPrice: 111 },
-    { name: "Semestral", price: 177, regularPrice: 246 },
     { name: "Anual VIP", price: 297, regularPrice: 397 },
   ], until: "11 de enero" } });
   const message = c.paragraphs.join(" ");
-  for (const label of ["$97", "$111", "$177", "$246", "$297", "$397", "11 de enero"]) assert.ok(message.includes(label));
+  for (const label of ["$97", "$111", "$297", "$397", "11 de enero"]) assert.ok(message.includes(label));
   assert.ok(!message.includes("SC-"), `preventa día ${d}`);
 }
 console.log("presale-only copy OK");

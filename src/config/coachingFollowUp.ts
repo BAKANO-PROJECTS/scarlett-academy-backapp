@@ -119,7 +119,7 @@ export function followUpCopy(day: number, c: FollowUpContext): FollowUpCopy {
     10: { subject: "Qué incluye tu asesoría", title: "Lo que recibes", paragraphs: ["Tu plan por fases, armado con tus respuestas, en casa o en el gimnasio.", "Eventos exclusivos de Scarlett, descuentos en marcas aliadas y comunidad de alumnas.", couponLine], cta: "Usar mi cupón" },
     11: { subject: "Hoy vence tu descuento", title: "Último día de tu cupón", paragraphs: [couponLine, "Mañana te llega uno nuevo, pero este vence hoy."], cta: "Usar mi cupón hoy" },
     12: { subject: `${n}, subimos tu descuento a ${c.coupon?.percent ?? 15}%`, title: "Más descuento para ti", paragraphs: [couponLine, "Es el descuento más alto que vamos a darte."], cta: "Usar mi cupón" },
-    13: { subject: "Scarlett, en vivo", title: "Lo que viene con tu plan", paragraphs: ["Los planes semestral y anual incluyen reuniones grupales con Scarlett. El anual suma reuniones personales y acceso directo.", couponLine], cta: "Usar mi cupón" },
+    13: { subject: "Tus videollamadas con Scarlett", title: "Lo que viene con tu plan", paragraphs: ["Reina VIP incluye una videollamada grupal mensual con Scarlett, una individual cada dos meses y contacto directo. Entrenas con videos pregrabados. No hay clases en vivo.", couponLine], cta: "Usar mi cupón" },
     14: { subject: "Quedan 2 días de tu descuento", title: "Quedan 2 días", paragraphs: [`Tu plan para ${goal}, entrenando ${place}, sigue guardado.`, couponLine], cta: "Usar mi cupón" },
     15: { subject: "Último día: tu descuento vence hoy", title: "Hoy es el último día", paragraphs: [couponLine, "Este es nuestro último correo. Si más adelante quieres empezar, tu formulario sigue en scarlettcordova.com/asesorias."], cta: "Usar mi cupón hoy" },
   };

@@ -62,7 +62,7 @@ test("cinco hitos como máximo, con 12 h entre envíos hasta el último minuto d
   const catalog = await listPlans(first);
   const notice = reminderMessage({ step: 1 }, catalog, first, end);
   assert.ok(notice.ctaUrl.endsWith("#precios"));
-  assert.match(notice.copy.paragraphs.join(" "), /97.*177.*297.*11 de enero/);
+  assert.match(notice.copy.paragraphs.join(" "), /97.*297.*11 de enero/);
   assert.match(reminderMessage({ step: 5 }, catalog, opening, end).copy.paragraphs.join(" "), /se aprueba el pago/);
 });
 
@@ -249,7 +249,7 @@ test("la casilla de autorización activa la guía sin confirmación adicional", 
   assert.equal(nextGuidance(lead, first, end).at, +first + 48 * HOUR);
   const guide = { ...lead, consentVersion: "guia-pesas-v5", focus: "gluteos", _id: reminderId(lead.email) };
   const email = reminderMessage(guide, await listPlans(first), first, end);
-  assert.match(email.copy.paragraphs.join(" "), /Hip thrust.*\$37.*\$97.*\$177.*\$297/);
+  assert.match(email.copy.paragraphs.join(" "), /Hip thrust.*\$37.*\$97.*\$297/);
   assert.match(email.copy.subject, /rutina de ejemplo y los precios/);
   assert.equal(nextGuidance(guide, first, end).at, +first + 24 * HOUR);
 });

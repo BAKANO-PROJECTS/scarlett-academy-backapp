@@ -21,8 +21,8 @@ const details = {
   email: "example@example.invalid", name: "Example Test", country: "Ecuador", city: "Guayaquil",
   trial: false, acceptedTerms: true, acceptedRecurring: true,
 };
-const presale = [["monthly", 37, 1], ["quarterly", 97, 3], ["semester", 177, 6], ["annual", 297, 12]];
-const regular = [["monthly", 37, 1], ["quarterly", 111, 3], ["semester", 246, 6], ["annual", 397, 12]];
+const presale = [["monthly", 37, 1], ["quarterly", 97, 3], ["annual", 297, 12]];
+const regular = [["monthly", 37, 1], ["quarterly", 111, 3], ["annual", 397, 12]];
 const catalog = response => response.plans.filter(p => p.available).map(p => [p.id, p.price, p.months]);
 
 process.env.VERCEL_ENV = "test";
@@ -96,6 +96,7 @@ test("checkout, amount, questionnaire, access and renewal use the selected plan"
   await assert.rejects(completePaidIntake(String(user._id), {}), { status: 403 });
   await assert.rejects(order("quarterly", 97, { trial: true }), { status: 409 });
   await assert.rejects(order("semester", 177, { acceptedRecurring: false }), { status: 400 });
+  await assert.rejects(order("semester", 177), { status: 409 });
   await assert.rejects(order("reto", 97), { status: 400 });
   await assert.rejects(order("annual", 1), { status: 409 });
   assert.equal(payment, undefined);

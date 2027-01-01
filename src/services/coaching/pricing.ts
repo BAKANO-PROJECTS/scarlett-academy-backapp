@@ -64,7 +64,8 @@ export async function listPlans(now?: Date) {
       onlyPresale: active && (settings.presale.onlyPresale ?? DEFAULT_PRESALE.onlyPresale),
     },
     plans: PLAN_IDS.map((id) => {
-      const presalePrice = active ? settings.presale.prices[id] : undefined;
+      // Conservamos el semestral para el historial y las renovaciones existentes.
+      const presalePrice = active && id !== "semester" ? settings.presale.prices[id] : undefined;
       return {
         id,
         name: COACHING_PLANS[id].name,
@@ -75,7 +76,7 @@ export async function listPlans(now?: Date) {
         bonusDays: id === "monthly" && presalePrice && Date.parse(settings.presale.deadline) === Date.parse(DEFAULT_PRESALE.deadline)
           ? MONTHLY_LAUNCH_BONUS_DAYS : 0,
         // En modo "solo preventa" los demás planes se muestran con su precio normal pero no se venden.
-        available: !(active && (settings.presale.onlyPresale ?? DEFAULT_PRESALE.onlyPresale)) || Boolean(presalePrice),
+        available: id !== "semester" && (!(active && (settings.presale.onlyPresale ?? DEFAULT_PRESALE.onlyPresale)) || Boolean(presalePrice)),
       };
     }),
   };

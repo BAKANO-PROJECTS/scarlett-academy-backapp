@@ -76,10 +76,10 @@ export function computeAlerts(a: CoachingAnswers): CoachingAlert[] {
 
 /** Primera regla que aplica, en el orden de la tabla del documento. */
 export function suggestPlan(a: CoachingAnswers): CoachingPlanId {
-  if (a.goal === "muscle") return "semester"; // "6 meses o anual"
+  if (a.goal === "muscle") return "annual";
   if (a.blocker === "plateau") return "annual";
   if ((a.experience === "never" || a.experience === "cardio_only") && a.goal === "strength") return "annual";
-  if (a.food === "diet_cycles") return "semester";
+  if (a.food === "diet_cycles") return "quarterly";
   return "monthly";
 }
 

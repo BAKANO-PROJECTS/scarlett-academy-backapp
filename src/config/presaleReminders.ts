@@ -85,7 +85,7 @@ const topics = [
   ["Tu equipo", "Mancuernas en casa o pesas y máquinas en el gimnasio. Elige el lugar donde puedes entrenar con regularidad y cuéntame cuántos días tienes."],
   ["Tu primera semana", "Empieza con ejercicios que puedas controlar. La academia te muestra las series y los descansos, y te ayuda a elegir tu primera carga."],
   ["Qué anotar en cada serie", "Guarda el peso, las repeticiones y cuántas más podías hacer. Así puedes comparar dos sesiones del mismo ejercicio."],
-  ["Cómo elegir un plan", "El mensual incluye tu rutina guiada y acceso gradual al contenido. El trimestral añade ajustes mensuales. El semestral incluye reuniones grupales y el VIP también sesiones individuales."],
+  ["Cómo elegir un plan", "Con Bella accedes a contenido nuevo mes a mes. Reina incluye ajustes mensuales de tu rutina. Con Reina VIP tienes videollamadas grupales e individuales conmigo."],
   ["Un día de glúteos", "Mira cómo cambia el hip thrust según tu equipo. En casa puedes usar una mancuerna y un sofá firme. En el gimnasio puedes usar una barra o una máquina."],
   ["Tu rutina de espalda", "En casa puedes hacer remo con mancuernas. En el gimnasio tienes la opción de entrenar con poleas. La rutina se adapta a tu lugar de entrenamiento."],
   ["Por qué registramos los descansos", "Entre series, la academia marca el tiempo de descanso. Puedes concentrarte en tu siguiente ejercicio y ver qué falta para terminar la sesión."],
@@ -93,7 +93,7 @@ const topics = [
   ["Tu primera fase", "Al inscribirte, responde siete preguntas sobre tu experiencia, objetivos y horarios. Con esas respuestas se arma tu primera fase de cuatro semanas."],
   ["Al volver al gimnasio", "¿Cuándo fue la última vez que hiciste una sesión de fuerza? El cuestionario distingue entre quien empieza y quien vuelve a entrenar después de una pausa."],
   ["Cómo organizar tu semana", "Elige los días que puedes reservar para tus pesas. En Mi asesoría verás tu calendario, el ejercicio que sigue y las series que ya completaste."],
-  ["Seguimiento con Scarlett", "Con el semestral tienes una reunión grupal cada mes. El Anual VIP también incluye una sesión individual conmigo cada dos meses."],
+  ["Seguimiento con Scarlett", "Con Reina VIP nos reunimos por videollamada en grupo cada mes para hablar de tus avances. También tenemos una videollamada individual cada dos meses."],
 ];
 
 // Tres horarios de Ecuador continental, con un máximo de 72 horas
@@ -176,7 +176,7 @@ function guidanceMessage(lead: Reminder, catalog: Catalog, now: Date, pendingPla
         : "En el gimnasio · Prensa de piernas (3 × 10–12), hip thrust en máquina o con barra (3 × 10–12) y jalón al pecho (3 × 10–12).";
     copy.subject = "Tu rutina de ejemplo y los precios de Scarlett Academy";
     copy.title = "Entrena conmigo";
-    copy.paragraphs[0] = "Te comparto tres ejercicios para que veas cómo entrenamos. Tu rutina personalizada se adapta a tu experiencia, horarios y equipo después del registro.";
+    copy.paragraphs[0] = "Te comparto tres ejercicios para que veas cómo entrenamos. En Lett’S tu rutina se adapta a tu experiencia, horarios y equipo. Entrena a tu ritmo con videos pregrabados. No hay clases en vivo. También recibes una guía nutricional y acceso a nuestra comunidad privada de mujeres.";
     copy.paragraphs[1] = routine;
     copy.paragraphs[2] = available.map(p => "<strong>" + p.name + " · $" + p.price + " USD</strong> por " +
       (p.months === 1 ? "1 mes" : p.months + " meses") + (p.bonusDays ? " + 7 días de regalo" : "")).join("<br>");
