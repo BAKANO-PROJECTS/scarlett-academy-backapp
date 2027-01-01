@@ -62,9 +62,27 @@ test("los videos de entrenamiento requieren acceso vigente y una rutina asignada
     assert.equal(filter.user, "demo");
     return { sort: () => ({ select: () => ({ lean: async () => plan }) }) };
   });
+  const { routinePreview } = require("../dist/services/coaching/stream");
+  const clip = routinePreview("hip-thrust-barra");
+  assert.ok(clip.duration > 20);
+  assert.ok(!clip.url.includes(guid));
+  assert.equal(routinePreview("bienvenida-casa"), null);
   const video = await trainingVideo("demo", "hip-thrust-barra");
   assert(video.expiresAt <= user.accessUntil.getTime());
   assert.match(video.url, /^https:\/\/iframe\.mediadelivery\.net\/embed\/123\//);
+  await assert.rejects(trainingVideo("demo", "bienvenida-casa"), { status: 404 });
+  const { Payment } = require("../dist/models/Payment");
+  plan.intake = "payment-id";
+  plan.days = [];
+  t.mock.method(Payment, "findOne", filter => {
+    assert.equal(filter.user, "demo");
+    assert.equal(filter._id, plan.intake);
+    assert.equal(filter.status, "approved");
+    return { select: () => ({ lean: async () => ({ coachingCheckout: {
+      routine: { place: "gym", goal: "glutes", experience: "beginner" },
+    } }) }) };
+  });
+  assert.ok((await trainingVideo("demo", "hip-thrust-barra")).url.includes(guid));
   await assert.rejects(trainingVideo("demo", "bienvenida-casa"), { status: 404 });
   plan.status = "review";
   await assert.rejects(trainingVideo("demo", "hip-thrust-barra"), { status: 403 });

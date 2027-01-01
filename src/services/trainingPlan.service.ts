@@ -3,6 +3,8 @@ import { CustomError } from "../errors/customError.error";
 import { CoachingIntake, type ICoachingIntake } from "../models/CoachingIntake";
 import { TrainingPlan, type ITrainingPlan } from "../models/TrainingPlan";
 import { WorkoutLog } from "../models/WorkoutLog";
+import { Payment } from "../models/Payment";
+import { routineRows } from "../config/routine";
 import { User } from "../models/User";
 import { mobilityVideos, signedEmbed, trainingVideos } from "./coaching/stream";
 import { TEMPLATES } from "../config/trainingTemplates";
@@ -68,14 +70,27 @@ function lastByName(logs: { entries: { name: string; sets: LoggedSet[] }[] }[]) 
   return last;
 }
 
+// La primera clase pertenece al pago que originó el plan, incluso si
+// el cuestionario posterior cambia los ejercicios del calendario.
+async function purchasedLesson(userId: string, intake: Types.ObjectId) {
+  const payment = await Payment.findOne({ _id: intake, user: userId, status: "approved", reversedAt: null,
+    "coachingCheckout.routine": { $exists: true } }).select("coachingCheckout.routine").lean();
+  const profile = payment?.coachingCheckout?.routine;
+  const first = profile && routineRows(profile)[0];
+  return first?.clip ? { key: first.clip, exercise: first.exercise } : null;
+}
+
 export async function trainingVideo(userId: string, key: string) {
   const user = await User.findById(userId).select("accessUntil").lean();
   if (!user?.accessUntil || user.accessUntil <= new Date()) throw new CustomError("Tu acceso no está activo", 403);
-  const plan = await TrainingPlan.findOne({ user: userId }).sort({ createdAt: -1 }).select("status days").lean();
+  const plan = await TrainingPlan.findOne({ user: userId }).sort({ createdAt: -1 }).select("status days intake").lean();
   if (plan?.status !== "active") throw new CustomError("Tu plan aún no está disponible", 403);
   const videos = trainingVideos();
   const assigned = plan.days.some(day => day.exercises.some(ex => videos[ex.name] === key));
-  if (!assigned && !mobilityVideos().includes(key)) throw new CustomError("Video no disponible", 404);
+  if (!assigned && !mobilityVideos().includes(key)) {
+    const lesson = plan.intake && await purchasedLesson(userId, plan.intake);
+    if (lesson?.key !== key) throw new CustomError("Video no disponible", 404);
+  }
   const video = signedEmbed(key, user.accessUntil);
   if (!video) throw new CustomError("Video no disponible", 404);
   return video;
@@ -115,6 +130,7 @@ export async function getPlan(userId: string) {
     weeks: WEEKS,
     videos: plan.status === "active" ? trainingVideos() : {},
     mobility: plan.status === "active" ? mobilityVideos() : [],
+    firstLesson: plan.status === "active" ? await purchasedLesson(userId, plan.intake) : null,
     completed: logs.map((l) => ({ week: l.week, session: l.session, dayKey: l.dayKey, completedAt: l.completedAt })),
     next,
     suggestions,
