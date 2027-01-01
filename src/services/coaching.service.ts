@@ -211,7 +211,7 @@ export async function mine(userId: string) {
       paidAt: intake.paidAt,
       reviewed: Boolean(intake.reviewedAt),
       createdAt: intake.createdAt,
-      answers: { goal: intake.answers.goal, place: intake.answers.place, days: intake.answers.days },
+      answers: { goal: intake.answers.goal, place: intake.answers.place, days: intake.answers.days, daysPerWeek: intake.answers.daysPerWeek },
     },
   };
 }
