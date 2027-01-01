@@ -76,6 +76,7 @@ test("la baja desde cualquiera de los dos correos detiene ambos seguimientos y c
   const id = randomBytes(12).toString("hex");
   const url = "https://scarlettcordova.com/api/coaching/reminders/baja?t=" + token;
   let mail;
+  t.mock.method(client, "getSender", () => "test@example.invalid");
   t.mock.method(client, "getResend", () => ({ emails: { send: async input => {
     mail = input;
     return { error: null };
