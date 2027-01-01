@@ -27,6 +27,8 @@ assert.equal(chooseTemplate(a({ place: "home_none" }), 30, "estancada").key, "ma
 assert.equal(chooseTemplate(a({}), 30, "flaca_pierna").key, "flaca_pierna");
 assert.equal(chooseTemplate(a({ days: "5+" }), 30, null).key, "estancada");
 assert.equal(chooseTemplate(a({ days: "4" }), 30, null).key, "flaca_pierna");
+assert.equal(chooseTemplate(a({ days: "4" }), 30, "estancada").key, "flaca_pierna");
+assert.deepEqual(buildSchedule(["A", "B"], 2), [["A", "B"], ["A", "B"], ["A", "B"], ["A", "B"]]);
 assert.equal(chooseTemplate(a({ days: "2-3" }), 45, null).key, "mas_40_salud");
 assert.equal(chooseTemplate(a({ days: "2-3", experience: "6m_2y" }), 30, null).key, "mama_sin_tiempo");
 assert.equal(chooseTemplate(a({ place: "home_equipment" }), 30, null).place, "home");
