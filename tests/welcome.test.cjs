@@ -1,25 +1,28 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { cloudinary } = require("../dist/config/cloudinary");
+const { createHash } = require("node:crypto");
 const { Payment } = require("../dist/models/Payment");
 const { paidWelcome, memberWelcome } = require("../dist/services/coaching/welcome");
 
 test("bienvenida privada solo con compra válida, vigente y de larga duración", async t => {
   const until = new Date(Date.now() + 86400000);
   const sale = { environment: "prod", plan: "semester", status: "approved" };
-  t.mock.method(cloudinary, "config", () => ({ cloud_name: "kyt3rjjz", api_key: "fixture", api_secret: "fixture" }));
-  t.mock.method(cloudinary.utils, "private_download_url", (file, format, opts) => {
-    assert.equal(format, "mp4");
-    assert.equal(opts.type, "authenticated");
-    assert.equal(opts.resource_type, "video");
-    assert(opts.expires_at <= Date.now() / 1000 + 600);
-    return file;
-  });
+  const home = "12345678-1234-1234-1234-123456789abc";
+  const gym = "12345678-1234-1234-1234-123456789abd";
+  process.env.BUNNY_STREAM_LIBRARY_ID = "123";
+  process.env.BUNNY_TOKEN_AUTH_KEY = "fixture";
+  process.env.BUNNY_VIDEO_MAP = JSON.stringify({ "bienvenida-casa": home, "bienvenida-gym": gym });
   for (const plan of ["semester", "annual"]) {
     const welcome = paidWelcome({ ...sale, plan }, until);
     assert.equal(welcome.plan, plan);
-    assert.match(welcome.home, /mi-asesoria\/casa-/);
-    assert.match(welcome.gym, /mi-asesoria\/gym-/);
+    for (const [url, guid] of [[welcome.home, home], [welcome.gym, gym]]) {
+      const embed = new URL(url);
+      assert.equal(embed.origin, "https://iframe.mediadelivery.net");
+      assert.equal(embed.pathname, "/embed/123/" + guid);
+      const expiry = embed.searchParams.get("expires");
+      assert(Number(expiry) <= Date.now() / 1000 + 600);
+      assert.equal(embed.searchParams.get("token"), createHash("sha256").update("fixture" + guid + expiry).digest("hex"));
+    }
   }
   for (const patch of [{ status: "pending" }, { status: "canceled" }, { status: "failed" }, { isTrial: true },
     { reversedAt: new Date() }, { plan: "monthly" }, { plan: "quarterly" }, { plan: "reto" }, { environment: "test" }]) {
@@ -42,4 +45,30 @@ test("bienvenida privada solo con compra válida, vigente y de larga duración",
   assert.equal((await memberWelcome("demo", member)).plan, "semester");
   current = { ...sale, plan: "quarterly" };
   assert.equal(await memberWelcome("demo", member), null);
+});
+
+test("los videos de entrenamiento requieren acceso vigente y una rutina asignada", async t => {
+  const { trainingVideo } = require("../dist/services/trainingPlan.service");
+  const { TrainingPlan } = require("../dist/models/TrainingPlan");
+  const { User } = require("../dist/models/User");
+  const guid = "12345678-1234-1234-1234-123456789abc";
+  process.env.BUNNY_STREAM_LIBRARY_ID = "123";
+  process.env.BUNNY_TOKEN_AUTH_KEY = "fixture";
+  process.env.BUNNY_VIDEO_MAP = JSON.stringify({ "hip-thrust-barra": guid, "bienvenida-casa": guid });
+  const user = { accessUntil: new Date(Date.now() + 30000) };
+  const plan = { status: "active", days: [{ exercises: [{ name: "Hip thrust con barra" }] }] };
+  t.mock.method(User, "findById", () => ({ select: () => ({ lean: async () => user }) }));
+  t.mock.method(TrainingPlan, "findOne", filter => {
+    assert.equal(filter.user, "demo");
+    return { sort: () => ({ select: () => ({ lean: async () => plan }) }) };
+  });
+  const video = await trainingVideo("demo", "hip-thrust-barra");
+  assert(video.expiresAt <= user.accessUntil.getTime());
+  assert.match(video.url, /^https:\/\/iframe\.mediadelivery\.net\/embed\/123\//);
+  await assert.rejects(trainingVideo("demo", "bienvenida-casa"), { status: 404 });
+  plan.status = "review";
+  await assert.rejects(trainingVideo("demo", "hip-thrust-barra"), { status: 403 });
+  user.accessUntil = new Date(0);
+  plan.status = "active";
+  await assert.rejects(trainingVideo("demo", "hip-thrust-barra"), { status: 403 });
 });
