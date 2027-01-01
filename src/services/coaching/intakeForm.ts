@@ -37,7 +37,7 @@ export function parseBasics(raw: unknown) {
 
 export function parseAnswers(raw: unknown): CoachingAnswers {
   const a = (raw ?? {}) as Record<string, unknown>;
-  if (!Array.isArray(a.conditions) || a.conditions.length === 0) throw new CustomError("Responde la pregunta 5", 400);
+  if (!Array.isArray(a.conditions) || a.conditions.length === 0) throw new CustomError("Selecciona una condición o «Ninguna»", 400);
   const conditions = [...new Set(a.conditions.map((c) => pick("conditions", c)))];
   if (conditions.includes("none") && conditions.length > 1) throw new CustomError("«Ninguna» no se combina con otras", 400);
   const answers: CoachingAnswers = {
@@ -51,6 +51,12 @@ export function parseAnswers(raw: unknown): CoachingAnswers {
     blocker: pick("blocker", a.blocker),
     hasMedicalAuthorization: conditions.includes("pregnancy_postpartum") ? a.hasMedicalAuthorization === true : undefined,
   };
+  if (a.daysPerWeek !== undefined) {
+    if (answers.days !== "2-3" || (a.daysPerWeek !== 2 && a.daysPerWeek !== 3)) {
+      throw new CustomError("Revisa tus días de entrenamiento", 400);
+    }
+    answers.daysPerWeek = a.daysPerWeek;
+  }
   if (conditions.includes("other")) answers.otherCondition = text(a.otherCondition, "cuál es la otra condición", 300);
   if (needsInjuryDescription(conditions)) answers.injuryDescription = text(a.injuryDescription, "la descripción de la lesión", 500);
   return answers;
