@@ -37,6 +37,7 @@ export interface IPayment extends Document {
   /** Entorno de Payphone usado ("test" | "prod"). */
   environment: string;
   payphoneTransactionId: number | null;
+  payerName?: string;
   clientTransactionId: string;
   payphoneResponse: unknown;
   isNewUser: boolean;
@@ -91,6 +92,7 @@ const paymentSchema = new Schema<IPayment>(
     bonusDays: { type: Number, default: 0, min: 0, max: 7 },
     environment: { type: String, enum: ["test", "prod"], default: "prod" },
     payphoneTransactionId: { type: Number, default: null },
+    payerName: { type: String, trim: true },
     clientTransactionId: { type: String, required: true, unique: true },
     payphoneResponse: { type: Schema.Types.Mixed, default: null },
     isNewUser: { type: Boolean, default: false },

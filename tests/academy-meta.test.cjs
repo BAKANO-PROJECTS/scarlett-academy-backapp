@@ -133,12 +133,14 @@ test("una compra mensual aprobada emite Purchase una vez y conserva su fecha al 
   t.mock.method(require("../dist/helpers/email/coaching"), "sendCoachingWelcomeEmail", async () => {});
   t.mock.method(require("../dist/services/presaleReminders.service"), "notePurchase", async () => {});
   const data = { transactionId: 1, clientTransactionId: payment.clientTransactionId, statusCode: 3,
-    email: user.email, phoneNumber: "0000000000", document: "0000", optionalParameter4: "Test", currency: "USD", amount: 3700 };
+    email: user.email, phoneNumber: "0000000000", document: "0000", optionalParameter4: "María Pérez", currency: "USD", amount: 3700 };
   await assert.rejects(confirmDirect(payment, 1, { ...data, amount: 100 }), { status: 409 });
   assert.equal(sent.length, 0);
   const first = await confirmDirect(payment, 1, data, "fixture");
   const repeat = await confirmDirect(payment, 1, data, "fixture");
   assert.equal(first.renewalActive, true);
+  assert.equal(payment.payerName, "María Pérez");
+  assert.doesNotMatch(JSON.stringify(sent), /María Pérez/);
   assert.equal(first.accessUntil.toISOString(), "2027-02-18T05:00:00.000Z");
   assert.deepEqual(repeat.accessUntil, first.accessUntil);
   assert.equal(repeat.bonusDays, 7);

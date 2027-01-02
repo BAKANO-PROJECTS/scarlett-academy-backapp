@@ -6,6 +6,7 @@ import { Payment } from "../../models/Payment";
 import { PresaleReminder } from "../../models/PresaleReminder";
 import { Setting } from "../../models/Setting";
 import { campaignOrigin } from "../conversion.service";
+import { payerLabel } from "../payment/reference";
 
 const format = new Intl.DateTimeFormat("sv-SE", { timeZone: "America/Guayaquil" });
 const status = { approved: "Aprobado", pending: "Pendiente", failed: "Fallido", canceled: "Cancelado" };
@@ -37,7 +38,7 @@ export async function dailyReport(now = new Date()) {
     Payment.find({
       environment: "prod", isTrial: { $ne: true }, plan: { $ne: "reto" },
       "coachingCheckout.termsAcceptedAt": { $exists: true }, createdAt: range,
-    }, "createdAt status amount plan coachingCheckout.origin").sort({ createdAt: -1 }).lean(),
+    }, "createdAt status amount plan payerName coachingCheckout.basics.name coachingCheckout.origin").sort({ createdAt: -1 }).lean(),
   ]);
   const lines = ["Scarlett Academy · Resumen al " + day + " a las " +
     now.toLocaleTimeString("es-EC", { timeZone: "America/Guayaquil", hourCycle: "h23" }) + " en Ecuador."];
@@ -58,9 +59,10 @@ export async function dailyReport(now = new Date()) {
       "Intentos " + attempts.length + " · Aprobados " + approved.length + " · Total aprobado $" + total.toFixed(2));
     for (const payment of attempts.slice(0, 20)) {
       const origin = campaignOrigin(payment.coachingCheckout?.origin);
-      const plan = payment.plan === "reto" ? "Reto" : COACHING_PLANS[payment.plan].name;
+      const plan = payment.plan === "reto" ? "Reto" : COACHING_PLANS[payment.plan].brand;
+      const name = payerLabel(payment);
       lines.push(payment.createdAt.toLocaleTimeString("es-EC", { timeZone: "America/Guayaquil", hourCycle: "h23" }) +
-        " · " + plan + " · $" + payment.amount.toFixed(2) + " · " + status[payment.status] +
+        (name ? " · " + name : "") + " · " + plan + " · $" + payment.amount.toFixed(2) + " · " + status[payment.status] +
         (origin ? " · " + origin.channel + " / " + origin.creative : ""));
     }
     if (attempts.length > 20) lines.push("Los demás intentos están en el panel.");

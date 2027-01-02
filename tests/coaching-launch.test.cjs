@@ -12,7 +12,7 @@ const { TrainingPlan } = require("../dist/models/TrainingPlan");
 const { listPlans, checkoutDirect, completePaidIntake, checkout } = require("../dist/services/coaching.service");
 const { confirmDirect } = require("../dist/services/coaching/confirmation");
 const { applyCoachingAccess } = require("../dist/services/coaching/access");
-const { createFromConfirmation } = require("../dist/services/subscription.service");
+const { createFromConfirmation, chargeBody } = require("../dist/services/subscription.service");
 
 const opening = new Date("2027-01-11T05:00:00Z");
 const closing = new Date("2027-01-12T05:00:00Z");
@@ -101,11 +101,18 @@ test("checkout, amount, questionnaire, access and renewal use the selected plan"
   await assert.rejects(order("annual", 1), { status: 409 });
   assert.equal(payment, undefined);
 
+  const longName = await order("monthly", 37, { name: "María ".repeat(19) });
+  assert.ok(longName.reference.length <= 100);
+  assert.match(longName.reference, /^María .* · Lett’S · Corona$/);
+  assert.equal((await order("monthly", 37, { name: "Inés" })).reference, "Inés · Lett’S · Corona");
+
   for (const [plan, price, months] of presale) {
     user.accessUntil = null;
     user.subscriptionStatus = "none";
     const box = await order(plan, price);
     assert.equal(box.amount, price * 100);
+    assert.equal(box.reference, details.name + " · Lett’S · " + { monthly: "Corona", quarterly: "Reina", annual: "Reina VIP" }[plan]);
+    assert.equal(payment.payerName, details.name);
     assert.equal(box.accessMonths, months);
     assert.equal(box.isPresale, true);
     assert.equal(payment.plan, plan);
@@ -127,6 +134,7 @@ test("checkout, amount, questionnaire, access and renewal use the selected plan"
       email: details.email, phoneNumber: "00000000", document: "0000", optionalParameter4: details.name,
     }, "fixture", expiry);
     assert.equal(sub.plan, plan);
+    assert.match(chargeBody(sub, "renewal", "store").optionalParameter, /^Example Test · Renovación · Lett’S/);
     assert.equal(sub.amountCents, price * 100);
     assert.equal(sub.intervalMonths, months);
     assert.deepEqual(sub.nextChargeAt, expiry);
@@ -145,6 +153,8 @@ test("checkout, amount, questionnaire, access and renewal use the selected plan"
   for (const [plan, price, months] of regular) {
     const box = await order(plan, price);
     assert.equal(box.amount, price * 100);
+    assert.equal(box.reference, details.name + " · Lett’S · " + { monthly: "Corona", quarterly: "Reina", annual: "Reina VIP" }[plan]);
+    assert.equal(payment.payerName, details.name);
     assert.equal(box.isPresale, false);
     assert.equal(box.bonusDays, 0);
     assert.equal(box.accessMonths, months);

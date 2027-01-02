@@ -5,6 +5,7 @@ import { getResend, getSender } from "../../helpers/email/client";
 import { Payment } from "../../models/Payment";
 import { ConversionVisit } from "../../models/Conversion";
 import { campaignOrigin } from "../conversion.service";
+import { payerLabel } from "../payment/reference";
 
 const time = new Intl.DateTimeFormat("es-EC", {
   dateStyle: "medium", timeStyle: "medium", hourCycle: "h23", timeZone: "America/Guayaquil",
@@ -14,13 +15,14 @@ const pending = { environment: "prod", checkoutNotice: "pending", isTrial: { $ne
 export async function deliverCheckoutNotice(clientTransactionId: string) {
   if (process.env.VERCEL_ENV !== "production") return;
   const filter = { ...pending, clientTransactionId };
-  const payment = await Payment.findOne(filter, "createdAt plan amount coachingCheckout.origin").lean();
+  const payment = await Payment.findOne(filter, "createdAt plan amount payerName coachingCheckout.basics.name coachingCheckout.origin").lean();
   if (!payment || payment.plan === "reto") return;
   const key = createHash("sha256").update(clientTransactionId).digest("hex");
   const visit = await ConversionVisit.findOne({ attempts: key }, "channel creative").maxTimeMS(2000).lean().catch(() => null);
   const origin = campaignOrigin(visit) ?? campaignOrigin(payment.coachingCheckout?.origin);
   const source = origin ? origin.channel + " · " + origin.creative : "Sin atribución";
   const plan = COACHING_PLANS[payment.plan].brand;
+  const name = payerLabel(payment);
   const amount = "$" + payment.amount.toFixed(2) + " USD";
   const { error } = await getResend().emails.send({
     from: getSender(),
@@ -29,6 +31,7 @@ export async function deliverCheckoutNotice(clientTransactionId: string) {
     text: [
       "Se preparó un pago de asesoría. Este aviso no confirma una compra.",
       "Fecha y hora de Ecuador: " + time.format(payment.createdAt),
+      ...(name ? ["Nombre: " + name] : []),
       "Plan: " + plan,
       "Monto: " + amount,
       "Origen: " + source,
