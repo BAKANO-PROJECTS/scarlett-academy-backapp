@@ -1,4 +1,5 @@
 import { paidWelcome } from "./welcome";
+import { paymentName } from "../payment/reference";
 import { COACHING_PLANS } from "../../config/coaching";
 import { CustomError } from "../../errors/customError.error";
 import { sendCoachingWelcomeEmail } from "../../helpers/email.helper";
@@ -57,12 +58,15 @@ export async function replayDirect(payment: IPayment, id: number) {
 }
 
 /** Actualiza pago y acceso en la misma transacción. Ningún efecto externo dentro del reintento. */
-async function recordConfirmation(payment: IPayment, id: number, statusCode: unknown) {
+async function recordConfirmation(payment: IPayment, id: number, data: Record<string, unknown>) {
+  const { statusCode } = data;
+  const payerName = statusCode === 3 ? paymentName(data.optionalParameter4) : "";
   return Payment.db.transaction(async session => {
     const claimed = await Payment.findOneAndUpdate(
       { _id: payment._id, status: { $ne: "approved" } },
       { $set: {
         payphoneTransactionId: id, payphoneResponse: { statusCode, transactionId: id },
+        ...(payerName ? { payerName } : {}),
         status: statusCode === 3 ? "approved" : statusCode === 2 ? "canceled" : "failed",
       } },
       { new: true, session },
@@ -103,7 +107,7 @@ export async function confirmDirect(
         data.amount !== Math.round(payment.amount * 100) || data.currency !== payment.currency))) {
     throw new CustomError("La confirmación de Payphone no coincide con el pago", 409);
   }
-  const { claimed, user } = await recordConfirmation(payment, id, data.statusCode);
+  const { claimed, user } = await recordConfirmation(payment, id, data);
   if (!claimed) {
     const current = await Payment.findById(payment._id);
     if (!current) throw new CustomError("Transacción no encontrada", 404);

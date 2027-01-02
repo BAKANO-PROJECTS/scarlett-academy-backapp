@@ -126,7 +126,7 @@ export async function checkout(intakeId: string, planInput: unknown, acceptedTer
     }
   }
   const [name, ...rest] = intake.basics.name.split(/\s+/);
-  const planRef = `Asesoria ${COACHING_PLANS[plan].name}${discounted ? ` -${coupon!.percent}%` : ""}`;
+  const planRef = `Lett’S · ${COACHING_PLANS[plan].brand}${discounted ? ` -${coupon!.percent}%` : ""}`;
   const box = await prepareRetoPaymentBox(
     { email: intake.basics.email, name, lastName: rest.join(" ") || "-" },
     origin,
@@ -145,7 +145,7 @@ export async function checkout(intakeId: string, planInput: unknown, acceptedTer
           accessMonths: COACHING_PLANS[plan].months,
           bonusDays: selected.bonusDays,
           isPresale: selected.isPresale,
-          reference: `${planRef} - Scarlett Cordova`,
+          reference: planRef,
         },
   );
 

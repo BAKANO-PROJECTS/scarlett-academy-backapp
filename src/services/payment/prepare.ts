@@ -1,5 +1,6 @@
 import axios, { AxiosError } from "axios";
 import crypto from "crypto";
+import { paymentName, paymentReference } from "./reference";
 import { Payment } from "../../models/Payment";
 import { User } from "../../models/User";
 import { CustomError } from "../../errors/customError.error";
@@ -89,8 +90,12 @@ async function preparePaymentRecord(
     ? `${environment}-vip-${crypto.randomBytes(16).toString("hex")}`
     : `${environment}-${userId}-${Date.now()}`.slice(0, 50);
 
+  const payerName = paymentName(offer.coachingCheckout?.basics.name ??
+    [guestData.name, guestData.lastName].filter(part => part !== "-").join(" "));
+  const reference = paymentReference(payerName, offer.reference);
   await Payment.create({
     user: userId,
+    payerName,
     plan: offer.plan,
     amount: offer.amount,
     currency: "USD",
@@ -113,6 +118,7 @@ async function preparePaymentRecord(
     amountCents,
     isPresale: offer.isPresale,
     clientTransactionId,
+    reference,
     isNewUser: isNew,
     plainPassword,
     userId,
@@ -127,7 +133,7 @@ export async function prepareRetoPayment(
   const environment = resolveEnvironment(origin);
   const credentials = getPayphoneCredentials(environment);
   const frontendUrl = resolveFrontendUrl(origin);
-  const { amountCents, clientTransactionId, isNewUser, plainPassword, userId } =
+  const { amountCents, clientTransactionId, reference, isNewUser, plainPassword, userId } =
     await preparePaymentRecord(guestData, environment);
 
   try {
@@ -139,7 +145,7 @@ export async function prepareRetoPayment(
         currency: "USD",
         clientTransactionId,
         storeId: credentials.storeId,
-        reference: PAYMENT_REFERENCE,
+        reference,
         responseUrl: `${frontendUrl}/pay-response`,
         cancellationUrl: `${frontendUrl}/`,
       },
@@ -179,7 +185,7 @@ export async function prepareRetoPaymentBox(
   const environment = resolveEnvironment(origin);
   const credentials = getPayphoneCredentials(environment);
   const frontendUrl = resolveFrontendUrl(origin);
-  const { amount, amountCents, clientTransactionId, isPresale, userId, isNewUser } =
+  const { amount, amountCents, clientTransactionId, reference, isPresale, userId, isNewUser } =
     await preparePaymentRecord(guestData, environment, offer);
 
   return {
@@ -194,7 +200,7 @@ export async function prepareRetoPaymentBox(
     tip: 0,
     currency: "USD",
     clientTransactionId,
-    reference: offer.reference,
+    reference,
     responseUrl: `${frontendUrl}/pay-response`,
     lang: "es",
     timeZone: -5,

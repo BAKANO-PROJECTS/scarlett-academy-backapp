@@ -80,7 +80,8 @@ export async function checkoutDirect(body: unknown, requestOrigin?: string, ip?:
       bonusDays: b.trial ? 0 : plan.bonusDays,
       trialPriceCents: b.trial ? Math.round(plan.price * 100) : undefined,
       isPresale: plan.isPresale,
-      reference: b.trial ? `Verificacion - prueba ${TRIAL_DAYS} dias Asesoria ${plan.name}` : `Asesoria ${plan.name} - Scarlett Cordova`,
+      reference: b.trial ? `Verificación de tarjeta · Prueba de ${TRIAL_DAYS} días · ${COACHING_PLANS[plan.id].brand}`
+        : `Lett’S · ${COACHING_PLANS[plan.id].brand}`,
       coachingCheckout: {
         ...(routine ? { routine } : {}),
         basics: { name, city, country },

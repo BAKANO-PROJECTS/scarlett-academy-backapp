@@ -3,6 +3,7 @@ import { waitUntil } from "@vercel/functions";
 import { COACHING_PLANS, type CoachingPlanId } from "../config/coaching";
 import { ConversionReview, ConversionVisit, type Layout, type Offer } from "../models/Conversion";
 import { Payment } from "../models/Payment";
+import { payerLabel } from "./payment/reference";
 import { decide, initial, type Counts, type Decision, type Stats, type Variant } from "./conversionDecision";
 
 const CUTOFF = "2027-01-12";
@@ -75,7 +76,7 @@ export async function recentCheckouts(now = new Date()) {
     environment: "prod", isTrial: { $ne: true },
     $or: [{ "coachingCheckout.termsAcceptedAt": { $exists: true } }, { checkoutNotice: { $exists: true } }],
     createdAt: { $gte: new Date(from + "T00:00:00-05:00"), $lte: now },
-  }, "createdAt plan amount status clientTransactionId coachingCheckout.origin")
+  }, "createdAt plan amount status clientTransactionId payerName coachingCheckout.basics.name coachingCheckout.origin")
     .sort({ createdAt: -1 }).limit(50).maxTimeMS(3000).lean();
   if (!payments.length) return [];
   const ids = payments.map(payment => hash(payment.clientTransactionId));
@@ -87,9 +88,14 @@ export async function recentCheckouts(now = new Date()) {
       attribution.set(attempt, { channel: visit.channel, creative: visit.creative });
     }
   }
-  return payments.map(({ createdAt, plan, amount, status, coachingCheckout }, index) => ({
-    createdAt, plan, amount, status, ...campaignOrigin(coachingCheckout?.origin), ...attribution.get(ids[index]!),
-  }));
+  return payments.map((payment, index) => {
+    const { createdAt, plan, amount, status, coachingCheckout } = payment;
+    const payerName = payerLabel(payment);
+    return {
+      createdAt, plan, amount, status, ...(payerName ? { payerName } : {}),
+      ...campaignOrigin(coachingCheckout?.origin), ...attribution.get(ids[index]!),
+    };
+  });
 }
 
 export async function summary(now = new Date()) {

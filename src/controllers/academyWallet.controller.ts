@@ -13,8 +13,9 @@ export async function authorize(req: AuthRequest, res: Response, next: NextFunct
       accountToken: provider.accountToken(req.user!.userId) });
     return;
   }
-  const user = await User.findById(objectId(req.user!.userId)).select("isVerified").lean();
+  const user = await User.findById(objectId(req.user!.userId)).select("isVerified name lastName").lean();
   if (!user?.isVerified) throw new CustomError("Verifica tu cuenta.", 403);
+  res.locals.payerName = [user.name, user.lastName].filter(Boolean).join(" ");
   next();
 }
 
@@ -40,7 +41,7 @@ export async function buy(req: AuthRequest, res: Response) {
 }
 
 export async function create(req: AuthRequest, res: Response) {
-  res.status(201).json(await provider.createLink(req.user!.userId, req.body?.packId));
+  res.status(201).json(await provider.createLink(req.user!.userId, req.body?.packId, res.locals.payerName));
 }
 
 export async function check(req: AuthRequest, res: Response) {

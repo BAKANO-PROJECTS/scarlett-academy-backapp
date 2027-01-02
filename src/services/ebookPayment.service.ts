@@ -3,6 +3,7 @@ import crypto from "crypto";
 import { CustomError } from "../errors/customError.error";
 import { EbookPayment, type EbookExtra, type IEbookPayment } from "../models/EbookPayment";
 import { sendPurchaseEvent } from "./metaPixel.service";
+import { paymentReference } from "./payment/reference";
 import { sendEbookPurchaseConfirmationEmail } from "../helpers/email.helper";
 import { isOriginAllowed, resolveEnvironment } from "../config/environments";
 
@@ -144,7 +145,7 @@ export async function prepareEbookPaymentBox(input: {
     amountWithoutTax: amountCents,
     currency: "USD" as const,
     clientTransactionId,
-    reference: "Ebook Quema Grasa Construye Musculo",
+    reference: paymentReference(input.name + " " + input.lastName, "Ebook Quema Grasa Construye Musculo"),
     product: "quema_grasa_construye_musculo" as const,
     extras,
   };

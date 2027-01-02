@@ -21,6 +21,7 @@ import {
   getAuthHeaders,
 } from "./payment/payphone";
 import { generatePassword } from "./payment/prepare";
+import { paymentName } from "./payment/reference";
 
 // Credenciales de Payphone y preparación del cobro viven en ./payment/*;
 // se re-exportan aquí para que los imports existentes sigan funcionando.
@@ -56,6 +57,7 @@ export async function confirmPayment(id: string, clientTxId: string, cardToken?:
       transactionId?: number;
       clientTransactionId?: string;
       message?: string;
+      optionalParameter4?: string;
     };
 
     const payment = direct ?? await Payment.findOne({ clientTransactionId: clientTxId });
@@ -69,6 +71,8 @@ export async function confirmPayment(id: string, clientTxId: string, cardToken?:
     else if (data.statusCode === 2) status = "canceled";
     else status = "failed";
 
+    const payerName = paymentName(data.optionalParameter4);
+    if (!alreadyApproved && status === "approved" && payerName) payment.payerName = payerName;
     payment.status = status;
     payment.payphoneTransactionId = data.transactionId ?? null;
     payment.payphoneResponse = data;

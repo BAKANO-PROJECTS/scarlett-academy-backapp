@@ -5,6 +5,7 @@ import { appleRoot } from "../config/academyAppleRoot";
 import { CustomError } from "../errors/customError.error";
 import { AcademyTopUp } from "../models/AcademyTopUp";
 import { credit } from "./academyWallet";
+import { paymentReference } from "./payment/reference";
 
 const bundle = "com.scarlettcordova.academy";
 const payphone = "https://pay.payphonetodoesposible.com/api";
@@ -100,7 +101,7 @@ export async function pending(userId: string) {
   return rows.map(({ _id, credits, cents, url }) => ({ id: _id, credits, cents, url }));
 }
 
-export async function createLink(userId: string, packId: unknown) {
+export async function createLink(userId: string, packId: unknown, payerName = "") {
   const pack = packConfig().find(p => p.id === packId);
   if (!pack) throw new CustomError("Elige una recarga disponible.", 400);
   const recent = await AcademyTopUp.countDocuments({ userId, createdAt: { $gte: new Date(Date.now() - 600000) } });
@@ -108,7 +109,7 @@ export async function createLink(userId: string, packId: unknown) {
   const { credits, cents } = pack;
   const id = "sa" + randomBytes(14).toString("hex");
   const response = await axios.post(payphone + "/Links", {
-    amount: cents, amountWithoutTax: cents, currency: "USD", reference: "Scarlett Academy - " + credits,
+    amount: cents, amountWithoutTax: cents, currency: "USD", reference: paymentReference(payerName, "Scarlett Academy - " + credits),
     clientTransactionId: id, storeId: process.env.ACADEMY_PAYPHONE_LINK_STORE_ID,
     oneTime: true, isAmountEditable: false,
   }, options()).catch(unavailable);

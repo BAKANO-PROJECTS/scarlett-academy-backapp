@@ -5,6 +5,7 @@ import { Payment } from "../../models/Payment";
 import { User } from "../../models/User";
 import { COACHING_PLANS } from "../../config/coaching";
 import { getPayphoneCredentials } from "../payment/payphone";
+import { paymentName, paymentReference } from "../payment/reference";
 import {
   sendRenewalFailedEmail,
   sendRenewalReceiptEmail,
@@ -30,7 +31,7 @@ export function chargeBody(s: ISubscription, clientTransactionId: string, storeI
     currency: "USD",
     clientTransactionId,
     storeId,
-    optionalParameter: `Renovación asesoría ${planName} - Scarlett Cordova`,
+    optionalParameter: paymentReference(s.holder.name, `Renovación · Lett’S · ${COACHING_PLANS[s.plan].brand}`),
     order: {
       billTo: {
         address1: s.billing.city,
@@ -89,6 +90,7 @@ export async function chargeOne(sub: ISubscription, now: Date): Promise<ChargeRe
 
   await Payment.create({
     user: sub.user,
+    payerName: paymentName(sub.holder.name),
     plan: sub.plan,
     amount: sub.amountCents / 100,
     currency: "USD",
